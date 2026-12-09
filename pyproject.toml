@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hedbench"
+version = "0.1.0"
+description = "Language models as judges of news headlines, on the MFHHD dataset"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "inspect-ai>=0.3.295",
+    "pyyaml>=6",
+    "gdown>=5",            # fetches MFHHD from Google Drive (data/download.py)
+    "typesafe-sdk>=0.7.6", # Jev, through the typesafe model provider
+    "openai",              # OpenAI and any OpenAI-compatible server
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "pyright"]
+
+# Registers the tasks and the typesafe model provider with Inspect.
+[project.entry-points.inspect_ai]
+hedbench = "hedbench._registry"
+
+[tool.setuptools]
+packages = ["hedbench"]
+
+[tool.setuptools.package-data]
+hedbench = ["rubric/questions.yaml"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pyright]
+extraPaths = ["data", "analysis"]

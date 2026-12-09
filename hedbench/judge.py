@@ -6,7 +6,7 @@ paper's definitions from rubric/questions.yaml.
 """
 
 import re
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Tuple
 
 from inspect_ai.model import (
     ChatMessage,
@@ -19,7 +19,7 @@ from inspect_ai.model import (
 from inspect_ai.util import json_schema
 from pydantic import BaseModel, ValidationError
 
-import questions
+from hedbench import questions
 
 Coarse = Literal["support", "neutral", "contradict"]
 # The eight fine-grained labels; a test checks they match rubric/questions.yaml.
@@ -76,7 +76,12 @@ class MFHHDJudge:
     def messages(self, passage: str, headline: str) -> List[ChatMessage]:
         return [
             ChatMessageSystem(content=self.prompt),
-            ChatMessageUser(content=f"Article:\n{passage}\n\nHeadline: {headline}"),
+            # The metadata repeats the inputs for judges that take them as
+            # data rather than text, such as Jev (the typesafe provider).
+            ChatMessageUser(
+                content=f"Article:\n{passage}\n\nHeadline: {headline}",
+                metadata={"passage": passage, "headline": headline},
+            ),
         ]
 
     def config(self, schema: bool = True, effort: Optional[Effort] = None) -> GenerateConfig:
@@ -105,9 +110,11 @@ class MFHHDJudge:
         passage: str,
         headline: str,
         config: GenerateConfig,
-    ) -> Optional[JudgeReply]:
+    ) -> Tuple[Optional[JudgeReply], dict]:
+        """The parsed reply, and the output's metadata, where a judge that
+        reports probabilities (Jev) puts them."""
         out = await model.generate(self.messages(passage, headline), config=config)
-        return self.parse(out.completion)
+        return self.parse(out.completion), out.metadata or {}
 
 
 JUDGE = MFHHDJudge([q for q in questions.load()["questions"] if "label" in q])

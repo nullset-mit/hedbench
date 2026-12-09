@@ -3,3 +3,6 @@ data/mfhhd/
 data/mfhhd_download/
 logs/
 __pycache__/
+.venv/
+.DS_Store
+*.egg-info/

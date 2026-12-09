@@ -1,20 +1,18 @@
 """The benchmark's plumbing, with Inspect's mock model: no API calls."""
 
+import math
 import sys
 from pathlib import Path
 from typing import Any, get_args
 
 import pytest
 
+from hedbench import judge, metrics, questions, tasks
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "data"))
 
 import download  # noqa: E402
-import questions  # noqa: E402
-import judge  # noqa: E402
-import metrics  # noqa: E402
-import tasks  # noqa: E402
 
 
 def test_the_questions_file_holds_mfhhds_scheme():
@@ -205,3 +203,100 @@ def test_metrics_with_undefined_denominators():
     assert isnan(kappa(scores)) and isnan(kappa([]))
     assert isnan(recall(scores))
     assert counts(scores) == {"support_pairs": 1, "neutral_pairs": 0, "contradict_pairs": 0}
+
+
+def test_jev_answers_become_a_judge_reply_with_probabilities(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from hedbench import jev
+
+    class FakeClient:
+        def __init__(self, model):
+            self.model = model
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def system_one(self, state, questions):
+            assert set(questions) == {"coarse", *get_args(judge.Label)}
+            nouls = {name: SimpleNamespace(noul=0.1) for name in questions if name != "coarse"}
+            nouls["incorrect_number"] = SimpleNamespace(noul=0.9)
+            coarse = SimpleNamespace(
+                choice="contradict",
+                probabilities={"support": 0.05, "neutral": 0.15, "contradict": 0.8},
+            )
+            return SimpleNamespace(model="jev-test", choices={"coarse": coarse}, nouls=nouls)
+
+    monkeypatch.setattr(jev, "AsyncTypeSafeClient", FakeClient)
+    reply, probabilities = asyncio.run(jev.JevJudge(judge.JUDGE.labels)("passage", "headline"))
+    assert reply is not None
+    assert reply.coarse == "contradict" and reply.labels == ["incorrect_number"]
+    assert probabilities["coarse_probabilities"]["contradict"] == 0.8
+    assert probabilities["label_probabilities"]["incorrect_number"] == 0.9
+
+
+def test_calibration_scores_on_a_known_forecast():
+    sys.path.insert(0, str(ROOT / "analysis"))
+    import calibration
+
+    p = {"support": 0.5, "neutral": 0.3, "contradict": 0.2}
+    assert calibration.log_loss(p, "support") == pytest.approx(-math.log(0.5))
+    assert calibration.brier(p, "support") == pytest.approx(0.25 + 0.09 + 0.04)
+    assert calibration.spherical(p, "support") == pytest.approx(0.5 / math.sqrt(0.38))
+    perfect = {"support": 1.0, "neutral": 0.0, "contradict": 0.0}
+    assert (
+        calibration.brier(perfect, "support") == 0
+        and calibration.spherical(perfect, "support") == 1
+    )
+    # A class the judge gave no probability is floored, so log loss stays finite.
+    assert math.isfinite(calibration.log_loss(calibration.clip(perfect), "neutral"))
+
+
+def test_typesafe_models_judge_through_inspect(tmp_path, monkeypatch):
+    """Jev as an ordinary Inspect model: it reads the passage and headline from
+    the judge's messages, and its probabilities reach the score."""
+    if download.get_file_errors():
+        pytest.skip("MFHHD not downloaded")
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import get_model
+
+    from hedbench import jev
+
+    seen = []
+
+    async def fake_judge(self, passage, headline):
+        seen.append((passage, headline))
+        reply = judge.JudgeReply(coarse="support", labels=["match"], explanation="ok")
+        return reply, {
+            "coarse_probabilities": {"support": 0.9, "neutral": 0.08, "contradict": 0.02}
+        }
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "test")
+    monkeypatch.setattr(jev.JevJudge, "__call__", fake_judge)
+    log = inspect_eval(
+        tasks.judge_agreement(limit=2),
+        model=get_model("typesafe/jev-latest"),
+        log_dir=str(tmp_path),
+        display="none",
+    )[0]
+    assert log.status == "success" and log.samples, log.error
+    scores = log.samples[0].scores or {}
+    metadata = next(iter(scores.values())).metadata or {}
+    assert metadata["coarse_probabilities"]["support"] == 0.9
+    assert len(seen) == 2 and all(passage and headline for passage, headline in seen)
+
+
+def test_typesafe_models_refuse_other_prompts():
+    import asyncio
+
+    from inspect_ai.model import ChatMessageUser, GenerateConfig
+
+    from hedbench import jev
+
+    api = jev.TypeSafeAPI("jev-latest", api_key="test")
+    with pytest.raises(ValueError, match="only HedBench's judge question"):
+        asyncio.run(api.generate([ChatMessageUser(content="hello")], [], "none", GenerateConfig()))

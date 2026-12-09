@@ -10,13 +10,18 @@ from typing import Optional
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.model import ChatMessageSystem, ChatMessageUser, GenerateConfig, get_model
+from inspect_ai.model import (
+    ChatMessageSystem,
+    ChatMessageUser,
+    GenerateConfig,
+    get_model,
+)
 from inspect_ai.scorer import Score, Target, accuracy, mean, scorer, stderr
 from inspect_ai.solver import TaskState, generate
 
-from data import COARSE, dataset
-from judge import JUDGE, Effort, verdict
-from metrics import (
+from hedbench.data import COARSE, dataset
+from hedbench.judge import JUDGE, Effort, verdict
+from hedbench.metrics import (
     coarse_class_counts,
     coarse_kappa,
     contradict_recall,
@@ -82,6 +87,8 @@ def mfhhd_agreement():
                 "gold": target.text,
                 "gold_labels": sorted(gold),
                 **verdict_metadata,
+                # Probabilities, from judges that report them (Jev).
+                **(state.output.metadata or {}),
             },
         )
 
@@ -96,6 +103,8 @@ def judge_agreement(
     seed: int = 0,
     schema: bool = True,
 ) -> Task:
+    """The model under test (``--model``) is the judge: any Inspect model, or
+    Jev as ``typesafe/jev-latest``."""
     return Task(
         dataset=dataset(split, language, limit, seed, judge_sample),
         solver=[generate()],
@@ -140,16 +149,17 @@ def writer_sample(row: dict) -> Sample:
     }
 )
 def mfhhd_grader(schema: bool = True, effort: Optional[Effort] = None):
-    """The grader role judges the written headline exactly as written: stray
-    quotes or extra lines count. ``effort`` is the grader's reasoning effort,
-    since command-line options such as --reasoning-effort reach only the model
-    under test."""
+    """The grader model role (``--model-role grader=...``: any Inspect model,
+    or Jev as ``typesafe/jev-latest``) judges the written headline exactly as
+    written: stray quotes or extra lines count. ``effort`` is the grader's
+    reasoning effort, since command-line options such as --reasoning-effort
+    reach only the model under test."""
     config = JUDGE.config(schema, effort)
 
     async def score(state: TaskState, target: Target) -> Score:
         headline = state.output.completion.strip()
         grader = get_model(role="grader", required=True)
-        reply = await JUDGE(grader, state.metadata["passage"], headline, config)
+        reply, probabilities = await JUDGE(grader, state.metadata["passage"], headline, config)
         verdict_metadata = verdict(reply)
         return Score(
             value={
@@ -161,7 +171,7 @@ def mfhhd_grader(schema: bool = True, effort: Optional[Effort] = None):
             },
             answer=headline,
             explanation=reply.explanation if reply else "unparseable grader reply",
-            metadata={**verdict_metadata, "grader": str(grader)},
+            metadata={**verdict_metadata, **probabilities, "grader": str(grader)},
         )
 
     return score
@@ -177,7 +187,9 @@ def write_headlines(
     max_tokens: int = 100,
     grader_effort: Optional[Effort] = None,
 ) -> Task:
-    """``max_tokens`` caps the writer's reply; raise it for models that think first."""
+    """The model under test (``--model``) writes; the grader model role
+    (``--model-role grader=...``) judges. ``max_tokens`` caps the writer's
+    reply; raise it for models that think first."""
     return Task(
         dataset=dataset(split, language, limit, seed, writer_sample),
         solver=[generate()],

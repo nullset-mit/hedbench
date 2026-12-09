@@ -10,7 +10,7 @@ Each question looks about like this:
   scale:
     type: "binary" | "ordinal" | "nominal"
 
-    python questions.py              # check the file and list the questions
+    python -m hedbench.questions     # check the file and list the questions
 """
 
 from __future__ import annotations

@@ -1,13 +1,20 @@
-"""MFHHD's article–headline pairs as Inspect datasets (run data/download.py first)."""
+"""MFHHD's article–headline pairs as Inspect datasets (run data/download.py first).
+
+The files are read from the repository's data/mfhhd/, or from the folder the
+``HEDBENCH_DATA`` environment variable names.
+"""
 
 import json
+import os
 import random
 from pathlib import Path
 from typing import Callable, Optional
 
 from inspect_ai.dataset import MemoryDataset, Sample
 
-DATA = Path(__file__).with_name("data") / "mfhhd"
+DATA = Path(
+    os.environ.get("HEDBENCH_DATA") or Path(__file__).resolve().parents[1] / "data" / "mfhhd"
+)
 COARSE = {"Yes": "support", "Maybe": "neutral", "No": "contradict"}
 
 

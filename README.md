@@ -23,10 +23,13 @@ Choose the writer with `--model` and the grader with `--model-role grader=...`.
 Each role accepts an Inspect AI model identifier. You can use the same model
 twice, choose models from different providers, or run both locally.
 
-From the repository root, install the dependencies and download the articles.
+From the repository root, install HedBench and download the articles.
+Installing registers its two tasks with Inspect, as `hedbench/write_headlines`
+and `hedbench/judge_agreement`, along with the `typesafe` model provider for
+Jev (below).
 
 ```bash
-pip install -r requirements.txt
+pip install -e .
 python data/download.py
 ```
 
@@ -35,7 +38,7 @@ this command uses it to write and grade ten English headlines. This setup
 needs no OpenAI API key.
 
 ```bash
-inspect eval tasks.py@write_headlines --model ollama/qwen3.5:2b \
+inspect eval hedbench/write_headlines --model ollama/qwen3.5:2b \
     --model-role grader=ollama/qwen3.5:2b -T limit=10
 inspect view
 ```
@@ -46,7 +49,7 @@ on ten examples, set your OpenAI API key and run
 
 ```bash
 export OPENAI_API_KEY=...
-inspect eval tasks.py@write_headlines --model openai/gpt-6-luna --reasoning-effort none \
+inspect eval hedbench/write_headlines --model openai/gpt-6-luna --reasoning-effort none \
     --model-role grader=openai/gpt-6-luna -T grader_effort=none -T limit=10
 inspect view
 ```
@@ -65,9 +68,40 @@ below checks the OpenAI grader used for the reported results. For the local
 example, use `--model ollama/qwen3.5:2b` and omit `--reasoning-effort none`.
 
 ```bash
-inspect eval tasks.py@judge_agreement --model openai/gpt-6-luna --reasoning-effort none
+inspect eval hedbench/judge_agreement --model openai/gpt-6-luna --reasoning-effort none
 inspect view
 ```
+
+## Use Jev as the grader or judge
+
+[Jev](https://typesafe.ai), TypeSafe AI's judging model, answers typed
+questions rather than chat and returns a probability for every answer. HedBench
+asks it the coarse verdict as a three-way choice and each fine-grained label
+as a yes/no question built from the paper's definition; a label counts as
+chosen when its probability of yes is at least 0.5. The probabilities are
+stored in each score's metadata, so they appear in the viewer.
+
+Jev is an Inspect model like any other, named `typesafe/jev-latest` (or
+`typesafe/jev-preview`), so it goes wherever a judge goes. It answers only
+HedBench's judge question, so it can be the grader in `write_headlines` or the
+judge in `judge_agreement`, but not a headline writer. Set `TYPESAFE_API_KEY`:
+
+```bash
+export TYPESAFE_API_KEY=...
+
+# Jev grades the headlines another model writes
+inspect eval hedbench/write_headlines --model openai/gpt-6-luna --reasoning-effort none \
+    --model-role grader=typesafe/jev-latest
+
+# Jev judges the annotated headlines
+inspect eval hedbench/judge_agreement --model typesafe/jev-latest
+```
+
+Because each label is asked separately, Jev can give a pair several labels,
+including ones that conflict with its coarse verdict. On the English test
+split it added `miss_important_info` to most supported headlines, so its
+`fine_exact` is low; its coarse verdicts agree with the annotators better than
+luna's or terra's (see Results).
 
 ## Data and options
 
@@ -161,41 +195,81 @@ for the dataset headlines; terra's agreement with them is below.
 
 ### How reliable were the graders?
 
-Both graders judged MFHHD's annotated headlines, with reasoning off. Always
+All three graders judged MFHHD's annotated headlines: luna and terra with
+reasoning off, and Jev (`jev-latest`, version 1.14.0). Always
 predicting support gives 82.4% agreement with annotators on this split, so
 accuracy flatters any grader that leans towards "support"; kappa corrects for
-that. Neither grader agrees with the annotators much beyond chance, and both
-miss most contradictions: luna found 6 of the 86 pairs the annotators judged
-contradicted, terra 12. Their high support rates on generated headlines
+that. None agrees with the annotators much beyond chance, and all miss most
+contradictions: of the 86 pairs the annotators judged contradicted, luna
+found 6, terra 12 and Jev 18. Jev's coarse verdicts are the best of the
+three: it accepts 82% of supported headlines against about two thirds for
+the others, at the cost of catching fewer neutral ones. Their high support rates on generated headlines
 therefore leave uncertainty about how many errors a human reader would find.
 
-| Metric | Pairs | luna | terra |
-|---|---|---|---|
-| Coarse accuracy | 1,000 | 0.615 ± 0.015 | 0.613 ± 0.015 |
-| Coarse kappa | 1,000 | 0.166 | 0.181 |
-| Recall: support | 824 | 0.672 | 0.660 |
-| Recall: neutral | 90 | 0.611 | 0.633 |
-| Recall: contradict | 86 | 0.070 | 0.140 |
-| Fine labels, exact set | 1,000 | 0.569 ± 0.016 | 0.580 ± 0.016 |
-| Fine labels, any in common | 1,000 | 0.578 ± 0.016 | 0.583 ± 0.016 |
+| Metric | Pairs | luna | terra | jev |
+|---|---|---|---|---|
+| Coarse accuracy | 1,000 | 0.615 ± 0.015 | 0.613 ± 0.015 | 0.729 ± 0.014 |
+| Coarse kappa | 1,000 | 0.166 | 0.181 | 0.237 |
+| Recall: support | 824 | 0.672 | 0.660 | 0.822 |
+| Recall: neutral | 90 | 0.611 | 0.633 | 0.378 |
+| Recall: contradict | 86 | 0.070 | 0.140 | 0.209 |
+| Fine labels, exact set | 1,000 | 0.569 ± 0.016 | 0.580 ± 0.016 | 0.173 ± 0.012 |
+| Fine labels, any in common | 1,000 | 0.578 ± 0.016 | 0.583 ± 0.016 | 0.766 ± 0.013 |
 
-| Fine-grained label | luna TP | FP | FN | terra TP | FP | FN |
-|---|---|---|---|---|---|---|
-| `direct_contradiction` | 5 | 16 | 70 | 9 | 33 | 66 |
-| `incorrect_number` | 0 | 2 | 11 | 2 | 4 | 9 |
-| `opinion_as_fact` | 0 | 0 | 1 | 0 | 10 | 1 |
-| `unsupported_additional_info` | 16 | 254 | 13 | 20 | 236 | 9 |
-| `miss_important_info` | 1 | 8 | 55 | 7 | 48 | 49 |
-| `off_topic` | 1 | 22 | 3 | 1 | 24 | 3 |
-| `neither_support_nor_contradiction` | 1 | 196 | 2 | 0 | 18 | 3 |
-| `match` | 554 | 57 | 270 | 544 | 52 | 280 |
+| Fine-grained label | luna TP | FP | FN | terra TP | FP | FN | jev TP | FP | FN |
+|---|---|---|---|---|---|---|---|---|---|
+| `direct_contradiction` | 5 | 16 | 70 | 9 | 33 | 66 | 25 | 85 | 50 |
+| `incorrect_number` | 0 | 2 | 11 | 2 | 4 | 9 | 3 | 11 | 8 |
+| `opinion_as_fact` | 0 | 0 | 1 | 0 | 10 | 1 | 1 | 52 | 0 |
+| `unsupported_additional_info` | 16 | 254 | 13 | 20 | 236 | 9 | 25 | 289 | 4 |
+| `miss_important_info` | 1 | 8 | 55 | 7 | 48 | 49 | 49 | 734 | 7 |
+| `off_topic` | 1 | 22 | 3 | 1 | 24 | 3 | 1 | 52 | 3 |
+| `neither_support_nor_contradiction` | 1 | 196 | 2 | 0 | 18 | 3 | 2 | 211 | 1 |
+| `match` | 554 | 57 | 270 | 544 | 52 | 280 | 662 | 74 | 162 |
 
 Terra names specific errors more often than luna, both correctly and not: it
 finds more of the marked contradictions, wrong numbers and missing
 information, at the cost of more false alarms in those labels. It has largely
 dropped luna's catch-all `neither_support_nor_contradiction`, but over-uses
-`unsupported_additional_info` about as much. Each pair contributes once to
-coarse accuracy and can contribute to several rows of the fine-label table.
+`unsupported_additional_info` about as much. Jev's fine labels are another
+matter. Asked about each label separately, it says yes to many at once:
+`miss_important_info` on 783 pairs, of which 49 were annotated, so its
+exact-set score is 0.17 while it shares a label with the annotators on 77% of
+pairs. Each pair contributes once to coarse accuracy and can contribute to
+several rows of the fine-label table.
+
+### How well calibrated were the graders?
+
+A judge's verdict is more useful when it says how sure it is. Jev reports a
+probability for each coarse class. For luna, which reports none
+(see Caveats), we judged each of the 1,000 pairs 10 times at temperature 1
+and used the share of runs choosing each class, adding 0.5 to every class's
+count so that no class has probability zero. `analysis/calibration.py`
+scores both against the annotators' coarse class:
+
+| Score | luna (10 runs) | jev | jev − luna (paired 95% CI) |
+|---|---|---|---|
+| Accuracy (most likely class) | 0.620 | 0.730 | |
+| Log loss (lower is better) | 1.161 | 1.298 | +0.137 (−0.028, +0.300) |
+| Brier (lower is better) | 0.637 | 0.425 | −0.212 (−0.247, −0.175) |
+| Spherical (higher is better) | 0.649 | 0.762 | +0.114 (+0.094, +0.134) |
+
+Jev is clearly better calibrated on the Brier and spherical scores. Log loss
+does not separate them, and depends on the smoothing: luna gave the same
+verdict in all 10 runs on 828 of the 1,000 pairs, so its probabilities are
+mostly the smoothing itself, and with 0.1 or 1 added instead of 0.5, Jev's
+log loss moves from clearly better to clearly worse than luna's. Jev's own log
+loss is held back by confident mistakes, pairs where it gave the annotators'
+class almost no probability.
+
+Scored against astra's verdicts instead of the annotators' (`--truth`), the
+ranking reverses: luna agrees with astra on 75.9% of pairs against Jev's
+70.9%, and scores better on all three (log loss 0.734 vs 1.053, Brier 0.393 vs
+0.456, spherical 0.784 vs 0.750, each difference's 95% interval excluding
+zero). With 0.1 added to luna's counts instead of 0.5, only spherical still
+separates them. Which judge looks better calibrated depends on whose labels
+count as the truth, as the agreement heatmap suggested: luna sits with the
+other OpenAI models, Jev closer to the annotators.
 
 ## Caveats
 
@@ -217,7 +291,7 @@ coarse accuracy and can contribute to several rows of the fine-label table.
 
 ## Label reference
 
-The judge's instructions are built from `rubric/questions.yaml`, which holds
+The judge's instructions are built from `hedbench/rubric/questions.yaml`, which holds
 MFHHD's scheme with the paper's definitions:
 
 | Label | Coarse | Definition (from the paper) |
@@ -233,17 +307,29 @@ MFHHD's scheme with the paper's definitions:
 
 ## Code
 
+The `hedbench` package:
+
 - `tasks.py`: the two tasks, their samples and scorers.
 - `judge.py`: the judge, which asks any model MFHHD's question about a
   passage and a headline and parses its JSON reply.
-- `data.py`: loads MFHHD's pairs as Inspect datasets.
+- `jev.py`: the `typesafe` model provider, which asks Jev the same question
+  through TypeSafe's SDK.
+- `data.py`: loads MFHHD's pairs as Inspect datasets, from `data/mfhhd/` or
+  the folder `HEDBENCH_DATA` names.
 - `metrics.py`: kappa and recall for the coarse verdict, TP / FP / FN
   counts for each label.
 - `questions.py`: loads and checks `rubric/questions.yaml`.
-- `data/download.py`: fetches and checks MFHHD.
+- `_registry.py`: what Inspect loads through the package's entry point.
 
-`pytest tests` runs the tests without API calls. The code is formatted with
-`ruff format` (settings in `ruff.toml`) and type-checks with pyright.
+Outside it:
+
+- `data/download.py`: fetches and checks MFHHD.
+- `analysis/`: scripts behind the heatmap (`agreement_heatmap.py`), Jev's
+  fitted thresholds (`tune_jev.py`) and the calibration table (`calibration.py`).
+
+`pip install -e ".[dev]"` adds the tools: `pytest tests` runs the tests
+without API calls, and the code is formatted with `ruff format` and
+type-checked with pyright (settings for both in `pyproject.toml`).
 
 ## Licences
 

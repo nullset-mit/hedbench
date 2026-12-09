@@ -9,7 +9,7 @@ from typing import List, Mapping, Set, Tuple
 
 from inspect_ai.scorer import Metric, SampleScore, metric
 
-from judge import Label
+from hedbench.judge import Label
 
 Pairs = List[Tuple[Set[str], Set[str]]]
 
@@ -51,6 +51,7 @@ def contradict_recall() -> Metric:
 @metric
 def coarse_class_counts() -> Metric:
     """Number of reference examples in the denominator of each class recall."""
+
     def compute(scores: List[SampleScore]) -> Mapping[str, int]:
         counts = {"support_pairs": 0, "neutral_pairs": 0, "contradict_pairs": 0}
         for sample in scores:
