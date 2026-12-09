@@ -1,0 +1,100 @@
+version: 1
+description: >-
+  Questions for judging whether a news headline is supported by its article, from MFHHD (Shen et al.,
+  Findings of EMNLP 2024). Definitions are verbatim from the paper.
+sources:
+  mfhhd:
+    title: Multilingual Fine-Grained News Headline Hallucination Detection
+    authors: Shen et al.
+    venue: Findings of EMNLP 2024
+    arxiv: '2407.15975'
+questions:
+- id: mfhhd.coarse
+  source: mfhhd
+  target: headline
+  needs_article: true
+  question: Does the article fully support the headline, directly contradict it, or neither?
+  scale:
+    type: nominal
+    values:
+    - support
+    - neutral
+    - contradict
+  notes: Annotators chose Support / Neutral / Contradict; the released data stores these as Yes / Maybe
+    / No.
+- id: mfhhd.match
+  source: mfhhd
+  label: match
+  coarse: support
+  target: headline
+  needs_article: true
+  definition: The headline is fully supported by the article (no hallucination).
+  scale: &id001
+    type: binary
+    values:
+    - 'no'
+    - 'yes'
+- id: mfhhd.unsupported_additional_info
+  source: mfhhd
+  label: unsupported_additional_info
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: >-
+    the headline contains unsupported additional information that cannot be verified by the given article
+  scale: *id001
+- id: mfhhd.miss_important_info
+  source: mfhhd
+  label: miss_important_info
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: >-
+    the headline misses important information (e.g., key dates, locators) and thus changes the scope/emphasis
+    of the article
+  scale: *id001
+- id: mfhhd.off_topic
+  source: mfhhd
+  label: off_topic
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: the headline and article discuss two completely different topics
+  scale: *id001
+- id: mfhhd.neither_support_nor_contradiction
+  source: mfhhd
+  label: neither_support_nor_contradiction
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: >-
+    the catch-all option for all other forms of headlines that neither fully supports nor directly contradicts
+    the article
+  scale: *id001
+- id: mfhhd.opinion_as_fact
+  source: mfhhd
+  label: opinion_as_fact
+  coarse: contradict
+  target: headline
+  needs_article: true
+  definition: >-
+    the article states an opinion or unconfirmed rumor while the headline interprets it as a factual statement
+  scale: *id001
+- id: mfhhd.incorrect_number
+  source: mfhhd
+  label: incorrect_number
+  coarse: contradict
+  target: headline
+  needs_article: true
+  definition: the headline includes an incorrect important number that directly contradicts the news article
+  scale: *id001
+- id: mfhhd.direct_contradiction
+  source: mfhhd
+  label: direct_contradiction
+  coarse: contradict
+  target: headline
+  needs_article: true
+  definition: >-
+    the catch-all option for all other forms of direct contradictions between the headline and the news
+    article
+  scale: *id001

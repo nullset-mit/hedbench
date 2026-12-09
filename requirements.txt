@@ -1,0 +1,6 @@
+inspect-ai>=0.3.295
+pyyaml>=6
+gdown>=5          # fetches MFHHD from Google Drive
+# Model providers, as needed: openai (OpenAI and any OpenAI-compatible
+# server), anthropic, ollama works through openai, vllm for local runs.
+openai
