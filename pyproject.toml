@@ -12,14 +12,16 @@ dependencies = [
     "inspect-ai>=0.3.295",
     "pyyaml>=6",
     "gdown>=5",            # fetches MFHHD from Google Drive (data/download.py)
-    "typesafe-sdk>=0.7.6", # Jev, through the typesafe model provider
+    "inspect-proba[typesafe]>=0.1.0", # the probability methods and Jev's provider
     "openai",              # OpenAI and any OpenAI-compatible server
 ]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "pyright"]
+# Local open models for the option and p_true methods, through Inspect's hf/ provider.
+open = ["torch", "transformers", "accelerate"]
 
-# Registers the tasks and the typesafe model provider with Inspect.
+# Registers the tasks with Inspect.
 [project.entry-points.inspect_ai]
 hedbench = "hedbench._registry"
 

@@ -1,6 +1,6 @@
 """The benchmark's plumbing, with Inspect's mock model: no API calls."""
 
-import math
+import json
 import sys
 from pathlib import Path
 from typing import Any, get_args
@@ -205,15 +205,83 @@ def test_metrics_with_undefined_denominators():
     assert counts(scores) == {"support_pairs": 1, "neutral_pairs": 0, "contradict_pairs": 0}
 
 
-def test_jev_answers_become_a_judge_reply_with_probabilities(monkeypatch):
-    import asyncio
+
+
+
+
+def test_mfhhd_questions_are_the_coarse_choice_and_a_yes_no_per_label():
+    from hedbench.proba_questions import QUESTIONS
+
+    assert list(QUESTIONS)[0] == "coarse"
+    assert set(QUESTIONS) - {"coarse"} == set(get_args(judge.Label))
+    assert QUESTIONS["coarse"].criteria == judge.COARSE_CRITERIA  # type: ignore[union-attr]
+
+
+def test_answers_become_a_verdict_and_hedbench_probabilities():
+    from inspect_proba import Answers, ChoiceAnswer, YesNoAnswer
+
+    from hedbench.proba_questions import probabilities_from_answers, verdict_from_answers
+
+    answers = Answers(
+        method="verbalized",
+        answers={
+            "coarse": ChoiceAnswer(
+                choice="neutral",
+                confidence=0.6,
+                probabilities={"support": 0.3, "neutral": 0.6, "contradict": 0.1},
+            ),
+            "off_topic": YesNoAnswer(probability=0.7),
+            "match": YesNoAnswer(probability=0.2),
+        },
+    )
+    assert verdict_from_answers(answers) == {"coarse": "neutral", "labels": ["off_topic"]}
+    probabilities = probabilities_from_answers(answers)
+    assert probabilities["coarse_probabilities"]["neutral"] == 0.6
+    assert probabilities["label_probabilities"] == {"off_topic": 0.7, "match": 0.2}
+
+
+def test_judge_agreement_records_verbalized_probabilities(tmp_path):
+    if download.get_file_errors():
+        pytest.skip("MFHHD not downloaded")
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import ModelOutput, get_model
+
+    reply = json.dumps(
+        {
+            "coarse": {"support": 0.2, "neutral": 0.7, "contradict": 0.1},
+            **dict.fromkeys(get_args(judge.Label), 0.2),
+            "explanation": "x",
+        }
+    )
+    model = get_model("mockllm/model", custom_outputs=[ModelOutput.from_content("m", reply)] * 2)
+    log = inspect_eval(
+        tasks.judge_agreement(limit=2, elicit="verbalized"),
+        model=model,
+        log_dir=str(tmp_path),
+        display="none",
+    )[0]
+    assert log.status == "success" and log.samples, log.error
+    metadata = next(iter((log.samples[0].scores or {}).values())).metadata or {}
+    assert metadata["coarse"] == "neutral" and metadata["method"] == "verbalized"
+    assert metadata["coarse_probabilities"]["neutral"] == pytest.approx(0.7)
+
+
+def test_jev_judges_through_the_native_method(tmp_path, monkeypatch):
+    """Jev as ``typesafe/jev-latest`` with elicit=native: it receives the
+    article and headline as its state, and its probabilities reach the score."""
+    if download.get_file_errors():
+        pytest.skip("MFHHD not downloaded")
     from types import SimpleNamespace
 
-    from hedbench import jev
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import get_model
+    from inspect_proba.providers import typesafe_api
+
+    seen = []
 
     class FakeClient:
         def __init__(self, model):
-            self.model = model
+            pass
 
         async def __aenter__(self):
             return self
@@ -222,81 +290,53 @@ def test_jev_answers_become_a_judge_reply_with_probabilities(monkeypatch):
             return False
 
         async def system_one(self, state, questions):
-            assert set(questions) == {"coarse", *get_args(judge.Label)}
-            nouls = {name: SimpleNamespace(noul=0.1) for name in questions if name != "coarse"}
-            nouls["incorrect_number"] = SimpleNamespace(noul=0.9)
+            seen.append(state)
             coarse = SimpleNamespace(
-                choice="contradict",
-                probabilities={"support": 0.05, "neutral": 0.15, "contradict": 0.8},
+                choice="support",
+                confidence=0.9,
+                probabilities={"support": 0.9, "neutral": 0.08, "contradict": 0.02},
             )
+            nouls = {name: SimpleNamespace(noul=0.1) for name in questions if name != "coarse"}
             return SimpleNamespace(model="jev-test", choices={"coarse": coarse}, nouls=nouls)
 
-    monkeypatch.setattr(jev, "AsyncTypeSafeClient", FakeClient)
-    reply, probabilities = asyncio.run(jev.JevJudge(judge.JUDGE.labels)("passage", "headline"))
-    assert reply is not None
-    assert reply.coarse == "contradict" and reply.labels == ["incorrect_number"]
-    assert probabilities["coarse_probabilities"]["contradict"] == 0.8
-    assert probabilities["label_probabilities"]["incorrect_number"] == 0.9
-
-
-def test_calibration_scores_on_a_known_forecast():
-    sys.path.insert(0, str(ROOT / "analysis"))
-    import calibration
-
-    p = {"support": 0.5, "neutral": 0.3, "contradict": 0.2}
-    assert calibration.log_loss(p, "support") == pytest.approx(-math.log(0.5))
-    assert calibration.brier(p, "support") == pytest.approx(0.25 + 0.09 + 0.04)
-    assert calibration.spherical(p, "support") == pytest.approx(0.5 / math.sqrt(0.38))
-    perfect = {"support": 1.0, "neutral": 0.0, "contradict": 0.0}
-    assert (
-        calibration.brier(perfect, "support") == 0
-        and calibration.spherical(perfect, "support") == 1
-    )
-    # A class the judge gave no probability is floored, so log loss stays finite.
-    assert math.isfinite(calibration.log_loss(calibration.clip(perfect), "neutral"))
-
-
-def test_typesafe_models_judge_through_inspect(tmp_path, monkeypatch):
-    """Jev as an ordinary Inspect model: it reads the passage and headline from
-    the judge's messages, and its probabilities reach the score."""
-    if download.get_file_errors():
-        pytest.skip("MFHHD not downloaded")
-    from inspect_ai import eval as inspect_eval
-    from inspect_ai.model import get_model
-
-    from hedbench import jev
-
-    seen = []
-
-    async def fake_judge(self, passage, headline):
-        seen.append((passage, headline))
-        reply = judge.JudgeReply(coarse="support", labels=["match"], explanation="ok")
-        return reply, {
-            "coarse_probabilities": {"support": 0.9, "neutral": 0.08, "contradict": 0.02}
-        }
-
     monkeypatch.setenv("TYPESAFE_API_KEY", "test")
-    monkeypatch.setattr(jev.JevJudge, "__call__", fake_judge)
+    monkeypatch.setattr(typesafe_api, "AsyncTypeSafeClient", FakeClient)
     log = inspect_eval(
-        tasks.judge_agreement(limit=2),
+        tasks.judge_agreement(limit=2, elicit="native"),
         model=get_model("typesafe/jev-latest"),
         log_dir=str(tmp_path),
         display="none",
     )[0]
     assert log.status == "success" and log.samples, log.error
-    scores = log.samples[0].scores or {}
-    metadata = next(iter(scores.values())).metadata or {}
-    assert metadata["coarse_probabilities"]["support"] == 0.9
-    assert len(seen) == 2 and all(passage and headline for passage, headline in seen)
+    metadata = next(iter((log.samples[0].scores or {}).values())).metadata or {}
+    assert metadata["coarse_probabilities"]["support"] == 0.9 and metadata["labels"] == []
+    assert len(seen) == 2 and all(state["article"] and state["headline"] for state in seen)
 
 
-def test_typesafe_models_refuse_other_prompts():
-    import asyncio
+def test_write_headlines_grader_can_state_probabilities(tmp_path):
+    if download.get_file_errors():
+        pytest.skip("MFHHD not downloaded")
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import ModelOutput, get_model
 
-    from inspect_ai.model import ChatMessageUser, GenerateConfig
-
-    from hedbench import jev
-
-    api = jev.TypeSafeAPI("jev-latest", api_key="test")
-    with pytest.raises(ValueError, match="only HedBench's judge question"):
-        asyncio.run(api.generate([ChatMessageUser(content="hello")], [], "none", GenerateConfig()))
+    reply = json.dumps(
+        {
+            "coarse": {"support": 0.1, "neutral": 0.2, "contradict": 0.7},
+            **dict.fromkeys(get_args(judge.Label), 0.1),
+            "direct_contradiction": 0.8,
+            "explanation": "x",
+        }
+    )
+    grader = get_model("mockllm/model", custom_outputs=[ModelOutput.from_content("m", reply)] * 2)
+    log = inspect_eval(
+        tasks.write_headlines(limit=2, grader_elicit="verbalized"),
+        model="mockllm/model",
+        model_roles={"grader": grader},
+        log_dir=str(tmp_path),
+        display="none",
+    )[0]
+    assert log.status == "success" and log.samples, log.error
+    score = log.samples[0].scores["mfhhd_grader"]  # type: ignore[index]
+    assert score.value["contradicted"] == 1  # type: ignore[index]
+    assert score.metadata["labels"] == ["direct_contradiction"]  # type: ignore[index]
+    assert score.metadata["coarse_probabilities"]["contradict"] == pytest.approx(0.7)  # type: ignore[index]

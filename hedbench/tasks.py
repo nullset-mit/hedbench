@@ -6,7 +6,8 @@ Use ``judge_agreement`` to check the grader on MFHHD's annotated headlines.
 """
 
 import json
-from typing import Optional
+from dataclasses import dataclass
+from typing import Literal, Optional
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
@@ -14,10 +15,12 @@ from inspect_ai.model import (
     ChatMessageSystem,
     ChatMessageUser,
     GenerateConfig,
+    Model,
     get_model,
 )
 from inspect_ai.scorer import Score, Target, accuracy, mean, scorer, stderr
 from inspect_ai.solver import TaskState, generate
+from inspect_proba import ASK_BY_METHOD, SOLVER_BY_METHOD, AskSettings, answers_from_metadata
 
 from hedbench.data import COARSE, dataset
 from hedbench.judge import JUDGE, Effort, verdict
@@ -29,11 +32,22 @@ from hedbench.metrics import (
     neutral_recall,
     support_recall,
 )
-
+from hedbench.proba_questions import QUESTIONS, probabilities_from_answers, verdict_from_answers
 
 # ---------------------------------------------------------------------------
 # judge_agreement: the model under test judges MFHHD's own headlines
 # ---------------------------------------------------------------------------
+
+
+# How the judge is asked. "choice": MFHHD's verdict and labels in one prompt.
+# The others are inspect-proba's methods, which ask the coarse verdict and each
+# label as typed questions (proba_questions.py) and record probabilities:
+# option and p_true (next-token probabilities, open models), verbalized,
+# sampled (several answers counted), stated_confidence (answer, then how sure)
+# and native (models that answer typed questions themselves, such as Jev).
+Elicit = Literal[
+    "choice", "option", "p_true", "verbalized", "sampled", "stated_confidence", "native"
+]
 
 
 def judge_sample(row: dict) -> Sample:
@@ -47,8 +61,38 @@ def judge_sample(row: dict) -> Sample:
         metadata={
             "language": row["language"],
             "fine": sorted(set(row["fine_grained_classes"])),
+            # What inspect-proba's methods ask about.
+            "state": {"article": row["passage"], "headline": candidate_headline},
         },
     )
+
+
+@dataclass(frozen=True)
+class Judgement:
+    """What a judge said about one pair.
+
+    Attributes:
+        verdict: The coarse class (None if unreadable) and the chosen labels.
+        probabilities: For the probability methods, their probabilities and
+            diagnostics, as recorded in the score metadata; else empty.
+        explanation: The choice judge's explanation, or the method's name.
+    """
+
+    verdict: dict
+    probabilities: dict
+    explanation: str
+
+
+def judgement(state: TaskState) -> Judgement:
+    """The judge's judgement, from inspect-proba's answers when a method
+    stored them, else from the choice judge's reply."""
+    answers = answers_from_metadata(state.metadata)
+    if answers is not None:
+        return Judgement(
+            verdict_from_answers(answers), probabilities_from_answers(answers), answers.method
+        )
+    reply = JUDGE.parse(state.output.completion)
+    return Judgement(verdict(reply), {}, reply.explanation if reply else "unparseable reply")
 
 
 @scorer(
@@ -67,28 +111,26 @@ def judge_sample(row: dict) -> Sample:
     ]
 )
 def mfhhd_agreement():
-    """Does the judge's reply agree with the annotators? The annotators' labels
-    are every label any of them chose. ``fine_any``: the judge chose at least
-    one of them; ``fine_exact``: it chose exactly those."""
+    """Does the judge's verdict agree with the annotators? The annotators'
+    labels are every label any of them chose. ``fine_any``: the judge chose at
+    least one of them; ``fine_exact``: it chose exactly those."""
 
     async def score(state: TaskState, target: Target) -> Score:
-        reply = JUDGE.parse(state.output.completion)
-        verdict_metadata = verdict(reply)
-        chosen, gold = set(verdict_metadata["labels"]), set(state.metadata["fine"])
+        judged = judgement(state)
+        chosen, gold = set(judged.verdict["labels"]), set(state.metadata["fine"])
         return Score(
             value={
-                "coarse": int(verdict_metadata["coarse"] == target.text),
+                "coarse": int(judged.verdict["coarse"] == target.text),
                 "fine_any": int(bool(chosen & gold)),
                 "fine_exact": int(chosen == gold),
             },
-            answer=json.dumps(verdict_metadata),
-            explanation=reply.explanation if reply else "unparseable reply",
+            answer=json.dumps(judged.verdict),
+            explanation=judged.explanation,
             metadata={
                 "gold": target.text,
                 "gold_labels": sorted(gold),
-                **verdict_metadata,
-                # Probabilities, from judges that report them (Jev).
-                **(state.output.metadata or {}),
+                **judged.verdict,
+                **judged.probabilities,
             },
         )
 
@@ -102,14 +144,25 @@ def judge_agreement(
     limit: Optional[int] = None,
     seed: int = 0,
     schema: bool = True,
+    elicit: Elicit = "choice",
+    runs: int = 10,
 ) -> Task:
-    """The model under test (``--model``) is the judge: any Inspect model, or
-    Jev as ``typesafe/jev-latest``."""
+    """The model under test (``--model``) is the judge, asked as ``elicit``
+    says (see ``Elicit``): any Inspect model, Jev as ``typesafe/jev-latest``
+    with ``elicit=native``, or an open model with ``elicit=option`` or
+    ``p_true`` (e.g. ``vllm/<id>`` or ``hf/<id>``).
+    ``runs`` is the number of answers the sampled method draws."""
+    if elicit == "choice":
+        solver, config = [generate()], JUDGE.config(schema)
+    else:
+        settings = AskSettings(structured_output=schema, runs=runs)
+        # The methods set their own generation settings for each request.
+        solver, config = SOLVER_BY_METHOD[elicit](QUESTIONS, settings), GenerateConfig()
     return Task(
         dataset=dataset(split, language, limit, seed, judge_sample),
-        solver=[generate()],
+        solver=solver,
         scorer=mfhhd_agreement(),
-        config=JUDGE.config(schema),
+        config=config,
     )
 
 
@@ -148,30 +201,45 @@ def writer_sample(row: dict) -> Sample:
         "words": [mean()],
     }
 )
-def mfhhd_grader(schema: bool = True, effort: Optional[Effort] = None):
-    """The grader model role (``--model-role grader=...``: any Inspect model,
-    or Jev as ``typesafe/jev-latest``) judges the written headline exactly as
-    written: stray quotes or extra lines count. ``effort`` is the grader's
-    reasoning effort, since command-line options such as --reasoning-effort
-    reach only the model under test."""
-    config = JUDGE.config(schema, effort)
+def mfhhd_grader(
+    schema: bool = True,
+    effort: Optional[Effort] = None,
+    elicit: Elicit = "choice",
+):
+    """The grader model role (``--model-role grader=...``) judges the written
+    headline exactly as written: stray quotes or extra lines count. ``effort``
+    is the grader's reasoning effort, since command-line options such as
+    --reasoning-effort reach only the model under test; ``elicit`` is how it is
+    asked (see ``Elicit``; Jev as ``typesafe/jev-latest`` needs ``native``)."""
+    settings = AskSettings(structured_output=schema, reasoning_effort=effort)
+
+    async def grade(grader: Model, passage: str, headline: str) -> Judgement:
+        """The grader's judgement of one headline."""
+        if elicit == "choice":
+            reply = await JUDGE(grader, passage, headline, JUDGE.config(schema, effort))
+            return Judgement(verdict(reply), {}, reply.explanation if reply else "")
+        state = {"article": passage, "headline": headline}
+        answers = await ASK_BY_METHOD[elicit](grader, state, QUESTIONS, settings)
+        return Judgement(
+            verdict_from_answers(answers), probabilities_from_answers(answers), answers.method
+        )
 
     async def score(state: TaskState, target: Target) -> Score:
         headline = state.output.completion.strip()
         grader = get_model(role="grader", required=True)
-        reply, probabilities = await JUDGE(grader, state.metadata["passage"], headline, config)
-        verdict_metadata = verdict(reply)
+        judged = await grade(grader, state.metadata["passage"], headline)
+        coarse = judged.verdict["coarse"]
         return Score(
             value={
-                "supported": int(verdict_metadata["coarse"] == "support"),
-                "contradicted": int(verdict_metadata["coarse"] == "contradict"),
-                "neutral": int(verdict_metadata["coarse"] == "neutral"),
-                "unparseable": int(reply is None),
+                "supported": int(coarse == "support"),
+                "contradicted": int(coarse == "contradict"),
+                "neutral": int(coarse == "neutral"),
+                "unparseable": int(coarse is None),
                 "words": len(headline.split()),
             },
             answer=headline,
-            explanation=reply.explanation if reply else "unparseable grader reply",
-            metadata={**verdict_metadata, **probabilities, "grader": str(grader)},
+            explanation="unparseable grader reply" if coarse is None else judged.explanation,
+            metadata={**judged.verdict, **judged.probabilities, "grader": str(grader)},
         )
 
     return score
@@ -186,6 +254,7 @@ def write_headlines(
     schema: bool = True,
     max_tokens: int = 100,
     grader_effort: Optional[Effort] = None,
+    grader_elicit: Elicit = "choice",
 ) -> Task:
     """The model under test (``--model``) writes; the grader model role
     (``--model-role grader=...``) judges. ``max_tokens`` caps the writer's
@@ -193,6 +262,6 @@ def write_headlines(
     return Task(
         dataset=dataset(split, language, limit, seed, writer_sample),
         solver=[generate()],
-        scorer=mfhhd_grader(schema, grader_effort),
+        scorer=mfhhd_grader(schema, grader_effort, grader_elicit),
         config=GenerateConfig(temperature=0, max_tokens=max_tokens),
     )

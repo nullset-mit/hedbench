@@ -1,12 +1,17 @@
 """The MFHHD judge: does this article passage support this headline?
 
-``JUDGE`` asks MFHHD's question of any model: the coarse verdict (support,
-neutral or contradict) and every fine-grained label that applies, with the
-paper's definitions from rubric/questions.yaml.
+``JUDGE`` asks MFHHD's question of any model in one prompt: the coarse
+verdict (support, neutral or contradict) and every fine-grained label that
+applies, with the paper's definitions from rubric/questions.yaml.
+
+The question is also defined here as separate options, one coarse choice and
+a yes/no question per label (``COARSE_CRITERIA``, ``COARSE_INSTRUCTION``,
+``label_instruction``); proba_questions.py turns them into inspect-proba
+questions for the probability methods.
 """
 
 import re
-from typing import List, Literal, Optional, Tuple
+from typing import List, Literal, Optional
 
 from inspect_ai.model import (
     ChatMessage,
@@ -44,6 +49,25 @@ class JudgeReply(BaseModel):
     explanation: str
 
 
+# The question as separate options.
+COARSE_CRITERIA = {
+    "support": "The article fully supports the headline.",
+    "neutral": "The article neither fully supports the headline nor directly contradicts it.",
+    "contradict": "The article directly contradicts the headline.",
+}
+COARSE_INSTRUCTION = (
+    "Judging only against the article text given, how does the article relate to the headline?"
+)
+
+
+def label_instruction(q: dict) -> str:
+    return (
+        f"Judging only against the article text given, does the label {q['label']} apply to "
+        f"the headline? It is one of eight labels for how a headline relates to its article, "
+        f"a {q['coarse']} label: {q['definition']}."
+    )
+
+
 class MFHHDJudge:
     """MFHHD's question, as messages any model can be asked, with the settings
     to ask it and the parser for the reply. The prompt lists each label with
@@ -76,12 +100,7 @@ class MFHHDJudge:
     def messages(self, passage: str, headline: str) -> List[ChatMessage]:
         return [
             ChatMessageSystem(content=self.prompt),
-            # The metadata repeats the inputs for judges that take them as
-            # data rather than text, such as Jev (the typesafe provider).
-            ChatMessageUser(
-                content=f"Article:\n{passage}\n\nHeadline: {headline}",
-                metadata={"passage": passage, "headline": headline},
-            ),
+            ChatMessageUser(content=f"Article:\n{passage}\n\nHeadline: {headline}"),
         ]
 
     def config(self, schema: bool = True, effort: Optional[Effort] = None) -> GenerateConfig:
@@ -110,14 +129,14 @@ class MFHHDJudge:
         passage: str,
         headline: str,
         config: GenerateConfig,
-    ) -> Tuple[Optional[JudgeReply], dict]:
-        """The parsed reply, and the output's metadata, where a judge that
-        reports probabilities (Jev) puts them."""
+    ) -> Optional[JudgeReply]:
+        """The model's parsed reply, or None if it can't be read."""
         out = await model.generate(self.messages(passage, headline), config=config)
-        return self.parse(out.completion), out.metadata or {}
+        return self.parse(out.completion)
 
 
-JUDGE = MFHHDJudge([q for q in questions.load()["questions"] if "label" in q])
+LABELS = [q for q in questions.load()["questions"] if "label" in q]
+JUDGE = MFHHDJudge(LABELS)
 
 
 def verdict(reply: Optional[JudgeReply]) -> dict:

@@ -25,8 +25,10 @@ twice, choose models from different providers, or run both locally.
 
 From the repository root, install HedBench and download the articles.
 Installing registers its two tasks with Inspect, as `hedbench/write_headlines`
-and `hedbench/judge_agreement`, along with the `typesafe` model provider for
-Jev (below).
+and `hedbench/judge_agreement`. The probability methods and the `typesafe`
+provider for Jev (below) come from
+[inspect-proba](https://pypi.org/project/inspect-proba/), which is installed
+alongside.
 
 ```bash
 pip install -e .
@@ -81,20 +83,20 @@ as a yes/no question built from the paper's definition; a label counts as
 chosen when its probability of yes is at least 0.5. The probabilities are
 stored in each score's metadata, so they appear in the viewer.
 
-Jev is an Inspect model like any other, named `typesafe/jev-latest` (or
-`typesafe/jev-preview`), so it goes wherever a judge goes. It answers only
-HedBench's judge question, so it can be the grader in `write_headlines` or the
-judge in `judge_agreement`, but not a headline writer. Set `TYPESAFE_API_KEY`:
+Jev is an Inspect model named `typesafe/jev-latest` (or `typesafe/jev-preview`),
+provided by inspect-proba. It answers typed questions only, so it is asked with
+the `native` method: it can be the grader in `write_headlines` or the judge in
+`judge_agreement`, but not a headline writer. Set `TYPESAFE_API_KEY`:
 
 ```bash
 export TYPESAFE_API_KEY=...
 
 # Jev grades the headlines another model writes
 inspect eval hedbench/write_headlines --model openai/gpt-6-luna --reasoning-effort none \
-    --model-role grader=typesafe/jev-latest
+    --model-role grader=typesafe/jev-latest -T grader_elicit=native
 
 # Jev judges the annotated headlines
-inspect eval hedbench/judge_agreement --model typesafe/jev-latest
+inspect eval hedbench/judge_agreement --model typesafe/jev-latest -T elicit=native
 ```
 
 Because each label is asked separately, Jev can give a pair several labels,
@@ -102,6 +104,35 @@ including ones that conflict with its coarse verdict. On the English test
 split it added `miss_important_info` to most supported headlines, so its
 `fine_exact` is low; its coarse verdicts agree with the annotators better than
 luna's or terra's (see Results).
+
+## Get probabilities from a judge
+
+`-T elicit=...` in `judge_agreement` (or `-T grader_elicit=...` in
+`write_headlines`) picks how the judge is asked. `choice`, the default, is
+MFHHD's question in one prompt, with no probabilities. The others are
+[inspect-proba](https://pypi.org/project/inspect-proba/)'s methods: they ask the coarse verdict as a
+three-way choice and each label as a yes/no question (`proba_questions.py`),
+and record a probability for every answer in the score metadata. The verdict
+is the most likely class and the labels at 0.5 or more.
+
+| `elicit` | Probabilities from | Models |
+|---|---|---|
+| `verbalized` | the probabilities the judge writes | any chat model |
+| `sampled` | vote shares over `-T runs=10` answers at temperature 1 | any chat model |
+| `stated_confidence` | an answer, then how sure (coarse: the chosen class only) | any chat model |
+| `option` | the answer codes as the judge's first token, averaged over option orders | models reporting log-probabilities |
+| `p_true` | "is this proposed answer correct?" for every class | models reporting log-probabilities |
+| `native` | the judge's own typed answers | Jev (`typesafe/...`) |
+
+For `option` and `p_true`, run an open model with Inspect's `vllm/<hugging
+face id>` or `hf/<hugging face id>` provider (local transformers; `pip install
+".[open]"`). Hosted APIs report too few log-probabilities.
+
+```bash
+inspect eval hedbench/judge_agreement --model openai/gpt-6-luna --reasoning-effort none \
+    -T elicit=verbalized
+inspect eval hedbench/judge_agreement --model hf/Qwen/Qwen3-1.7B -T elicit=option
+```
 
 ## Data and options
 
@@ -126,8 +157,9 @@ Other models are named the usual Inspect way: `--model ollama/qwen3.5:2b`,
 Task options (`-T name=value`): `split` (test, the default, or train),
 `language` (en, the default; es, de, fr, pt; or all), `limit` (a seeded
 random sample of up to that many pairs, with a positive limit and default seed 0), `schema=false` for servers without
-structured output; for `write_headlines`, `max_tokens` (the writer's cap,
-100 by default) and `grader_effort`.
+structured output; for `judge_agreement`, `elicit` (choice, the default, or
+one of the probability methods above) and `runs`; for `write_headlines`, `max_tokens` (the writer's cap,
+100 by default), `grader_effort` and `grader_elicit`.
 
 ## Reading the scores
 
@@ -312,8 +344,8 @@ The `hedbench` package:
 - `tasks.py`: the two tasks, their samples and scorers.
 - `judge.py`: the judge, which asks any model MFHHD's question about a
   passage and a headline and parses its JSON reply.
-- `jev.py`: the `typesafe` model provider, which asks Jev the same question
-  through TypeSafe's SDK.
+- `proba_questions.py`: MFHHD's question as inspect-proba typed questions,
+  and how their answers become HedBench's verdicts and probabilities.
 - `data.py`: loads MFHHD's pairs as Inspect datasets, from `data/mfhhd/` or
   the folder `HEDBENCH_DATA` names.
 - `metrics.py`: kappa and recall for the coarse verdict, TP / FP / FN
