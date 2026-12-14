@@ -136,6 +136,55 @@ def table(results: dict, which: str) -> str:
     return "\n".join(lines)
 
 
+def methods_figure(results: dict, path: Path) -> None:
+    """Rows: elicitation methods; panels: raw and temperature-scaled skill. Each model is a
+    small dot (API and open models in different colours); the large dot is the mean over the
+    models that have that method. Jev (always 0) is left out."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    colours = {"API": "#2a78d6", "open, Vast": "#eb6834"}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True, layout="constrained")
+    ys = np.arange(len(METHODS))[::-1]
+    for ax, (which, title) in zip(axes, (("raw", "No temperature scaling"),
+                                         ("cv", "Temperature-scaled (two-fold cross-validation)"))):
+        for y, method in zip(ys, METHODS):
+            for where, offset in (("API", 0.17), ("open, Vast", -0.17)):
+                values = [cells[method][which][0] for (judge, w), cells in results.items()
+                          if w == where and judge != "Jev" and method in cells]
+                for value in values:
+                    ax.plot(min(value, 3.2), y + offset, "o", ms=4, color=colours[where], alpha=0.45)
+                if values:
+                    mean = float(np.mean(values))
+                    ax.plot(min(mean, 3.2), y + offset, "D", ms=8, color=colours[where],
+                            mec="#1d1d1b", mew=1)
+                    ax.annotate(f"{mean:.2f}", (min(mean, 3.2), y + offset),
+                                xytext=(0, 7 if offset > 0 else -11), textcoords="offset points",
+                                fontsize=8, color="#1d1d1b", ha="center")
+        ax.axvline(0, color="#9a9993", lw=1)
+        ax.axvline(1, color="#9a9993", lw=1, ls="--")
+        ax.set_xlim(3.3, -0.4)
+        ax.set_title(title, loc="left", fontsize=10)
+        ax.set_xlabel("log-loss skill (Jev = 0, uniform = 1); axis reversed: right is better",
+                      fontsize=8, color="#6b6b66")
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(length=0, colors="#6b6b66")
+    axes[0].set_yticks(ys, METHODS)
+    handles = [plt.Line2D([], [], marker="o", ls="", color=colours["API"], alpha=0.45,
+                          label="API model (Haiku, DeepSeek, luna, GLM 5.3 Flash)"),
+               plt.Line2D([], [], marker="D", ls="", color=colours["API"], mec="#1d1d1b",
+                          label="mean of API models"),
+               plt.Line2D([], [], marker="o", ls="", color=colours["open, Vast"], alpha=0.45,
+                          label="open model (5 on Vast)"),
+               plt.Line2D([], [], marker="D", ls="", color=colours["open, Vast"], mec="#1d1d1b",
+                          label="mean of open models")]
+    fig.legend(handles=handles, loc="outside lower center", ncol=4, frameon=False, fontsize=8)
+    fig.savefig(path, dpi=150)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -221,6 +270,15 @@ above 1 means the judge was overconfident.
 
 {table(results, "cv")}
 
+## By method, averaged over models
+
+![Log-loss skill by elicitation method, raw and temperature-scaled](log_loss_methods.png)
+
+Each row is an elicitation method. Small dots are single models and diamonds are means, kept
+separate for the four API judges (blue) and the five open models (orange), since the two groups
+differ in strength and option and p_true exist only for the open models. Values beyond 3.2 are
+drawn at 3.2 (the means use the actual values). Jev (0 by definition) is left out.
+
 ## Methods
 
 - **sampled**: 10 answers at temperature 1, vote shares smoothed by 0.5 per level.
@@ -245,6 +303,7 @@ above 1 means the judge was overconfident.
 
 Built by `analysis/log_loss_table.py`.
 """
+    methods_figure(results, args.out.with_name("log_loss_methods.png"))
     args.out.write_text(text)
     print(text)
     return 0

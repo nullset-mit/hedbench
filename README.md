@@ -58,6 +58,15 @@ Each row is a model; the three panels, each with 95% intervals:
 3. **Writing**: the share of the model's 1,000 headlines that Jev grades accurate. Details and
    costs: [reports/writer_accuracy.md](reports/writer_accuracy.md).
 
+How the way probabilities are asked for matters, for API and open models, without and with
+temperature scaling (two-fold cross-validated; lower is better, Jev = 0, uniform = 1):
+
+![Log-loss skill by elicitation method, API and open models, raw and temperature-scaled](reports/log_loss_methods.png)
+
+For API models, asking for the probabilities directly (`verbalized`) does best; open models'
+stated probabilities are badly overconfident until temperature-scaled, and without scaling only
+`sampled` and `p_true` beat uniform guessing. Details: [reports/log_loss.md](reports/log_loss.md).
+
 Open models (marked "open") ran on a rented A100 through vLLM; the rest through their APIs.
 Opus 5.5, Gemini 4 Carbon and gpt-6.2-sol are left out of judging, since the gold levels come
 from them. The figure and the judging and writing pages are built by `analysis/results.py`.

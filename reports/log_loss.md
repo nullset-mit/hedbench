@@ -52,6 +52,15 @@ above 1 means the judge was overconfident.
 | Qwen3-1.7B | open, Vast | 0.84 [0.70, 0.98] | 0.90 [0.76, 1.04] (n=98) | 1.01 [0.99, 1.03] | 1.00 [0.96, 1.04] | 1.00 [1.00, 1.00] |
 | *Uniform guessing* | – | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 
+## By method, averaged over models
+
+![Log-loss skill by elicitation method, raw and temperature-scaled](log_loss_methods.png)
+
+Each row is an elicitation method. Small dots are single models and diamonds are means, kept
+separate for the four API judges (blue) and the five open models (orange), since the two groups
+differ in strength and option and p_true exist only for the open models. Values beyond 3.2 are
+drawn at 3.2 (the means use the actual values). Jev (0 by definition) is left out.
+
 ## Methods
 
 - **sampled**: 10 answers at temperature 1, vote shares smoothed by 0.5 per level.
