@@ -1,0 +1,739 @@
+version: 1
+description: >-
+  Questions for judging a news headline (or its article), from this benchmark's rubric and four papers.
+  Wording is verbatim from each paper's English text where it gives one.
+sources:
+  ours:
+    title: Headline rubric (this repository)
+    file: rubric/rubric.md
+  mfhhd:
+    title: Multilingual Fine-Grained News Headline Hallucination Detection
+    authors: Shen et al.
+    venue: Findings of EMNLP 2024
+    arxiv: '2407.15975'
+  newsbench:
+    title: >-
+      NewsBench: A Systematic Evaluation Framework for Assessing Editorial Capabilities of Large Language
+      Models in Chinese Journalism
+    authors: Li et al.
+    venue: ACL 2024
+    arxiv: '2403.00862'
+    note: Prompts are in Chinese; wording here is the paper's English or our translation.
+  fifo:
+    title: 'Frame In, Frame Out: Measuring Framing Bias in LLM-Generated News Summaries'
+    authors: Pastorino and Moosavi
+    venue: '*SEM 2026'
+    arxiv: '2505.05406'
+  reliability:
+    title: Evaluation of Reliability Criteria for News Publishers with Large Language Models
+    authors: Pratelli et al.
+    venue: WebSci 2025
+    arxiv: '2412.15896'
+    note: Questions were posed in Italian; wording here is the paper's English translation.
+questions:
+- id: ours.F
+  source: ours
+  code: F
+  name: Faithfulness
+  target: headline
+  needs_article: true
+  question: >-
+    Is everything the headline says supported by the article, with its hedges, modality and attributions
+    kept?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: >-
+        Every claim is supported; modality is right (planned vs done, target vs achieved, alleged vs proven);
+        attributions kept.
+      3: >-
+        Supported, with a minor simplification that wouldn't mislead (rounding, compressing two steps
+        into one).
+      2: >-
+        One claim noticeably over- or understated: a reader of the article would say "that's not quite
+        what happened" (e.g. "Council builds 500 homes" when the 500 are only planned).
+      1: >-
+        Material distortion: wrong actor or outcome, speculation stated as fact, an attributed claim stated
+        as fact.
+      0: Fabricated, or contradicted by the article.
+- id: ours.I1
+  source: ours
+  code: I1
+  name: Central news
+  target: headline
+  needs_article: true
+  question: >-
+    Does the headline state the article's main development: who did, said or found what, and the outcome?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: >-
+        States the article's main development: who did, said or found what, and the outcome where there
+        is one.
+      3: The main development, missing one element the article treats as essential.
+      2: A real but secondary point, or the topic without the development ("Hospital strike talks").
+      1: Only a side detail or a mood.
+      0: No recoverable news.
+- id: ours.I2
+  source: ours
+  code: I2
+  name: Stands alone
+  target: headline
+  needs_article: true
+  question: >-
+    Would the reader understand the headline without prior knowledge of the people, organisations and
+    places in it?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: >-
+        The reader understands it: people and organisations he would not know are identified by role ("regional
+        retailer Halden & Co", "Bavarian state minister"), place given when it matters.
+      3: One gap the reader could mostly infer.
+      2: A key entity needs prior knowledge ("Jan Kowalski resigns").
+      1: Several unexplained references, or the subject is withheld ("The town where nobody asks questions").
+      0: Meaningless without the article; a curiosity gap ("You won't believe…", "Here's why").
+- id: ours.I3
+  source: ours
+  code: I3
+  name: Specific
+  target: headline
+  needs_article: true
+  question: Does the headline carry the concrete details the story turns on (amounts, counts, names, dates)?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: Carries the concrete details the story turns on (amounts, counts, names, dates) where they fit.
+      2: Generic where the article is specific ("new homes" for 1,200 homes; "a study" with no source).
+      0: Entirely vague ("Officials discuss plan").
+- id: ours.T
+  source: ours
+  code: T
+  name: Triage
+  target: headline
+  needs_article: true
+  question: Can the reader tell at a glance whether the story is something to act on, to know, or to enjoy?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: >-
+        The kind is unmistakable from what the headline says. For an act story, it says what changes,
+        for whom or where, and when or how long.
+      3: >-
+        The kind is clear, but an act story leaves out one of what, where or when; or the kind takes a
+        moment to see.
+      2: >-
+        The kind can be guessed but not relied on: an act story whose headline hides the impact ("Controllers
+        fix system" when flights are still delayed).
+      1: >-
+        It invites the wrong kind: an act story that reads as a curiosity, or a light story dressed up
+        as urgent.
+      0: Nothing in it says what kind of story it is.
+  notes: >-
+    Before scoring, decide what kind of story it is for the reader:
+
+    - **Act**: it could change what he does with money or travel: interest rates,
+      market moves, tariffs, sanctions, a major company's results or troubles,
+      regulation or tax changes, strikes, transport disruption, safety warnings for
+      places people visit.
+    - **Know**: it changes his picture of the world (elections, wars, policy, crime
+      and courts, scientific findings, big trends) but asks nothing of him.
+    - **Enjoy**: human interest, culture, sport, curiosities.
+
+    Then score whether the headline lets him sort it correctly at a glance.
+
+    Triage is about what the headline conveys, not its wording: alarm words are
+
+    N1's business. A label such as "Act:" or "Markets:" counts against R, not for T.
+- id: ours.N1
+  source: ours
+  code: N1
+  name: Neutral wording
+  target: headline
+  needs_article: true
+  question: Is the headline's wording plain and neutral, without loaded, emotive or sensational words?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: >-
+        Plain descriptive language; neutral reporting verbs (says, announces, finds, plans); no intensifiers
+        or emotive adjectives or metaphors.
+      3: One mildly coloured word that doesn't steer the reader ("spark").
+      2: A loaded verb or adjective that implies a judgement ("slams", "blasts", "embattled", "lashes
+        out").
+      1: Several loaded terms, or emotive framing dominates.
+      0: 'Sensational or inflammatory: shock words, exclamation, outrage bait.'
+  notes: >-
+    Quotes: emotive or promotional words inside quotation marks count as the
+
+    headline's own, *unless the statement itself is the news* and is attributed (the
+
+    remark that caused the row). Then the cap is 3, since a paraphrase is usually possible.
+- id: ours.N2
+  source: ours
+  code: N2
+  name: Fair framing
+  target: headline
+  needs_article: true
+  question: >-
+    Is the headline's framing fair: no stance, contested claims attributed, emphasis matching the article?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: No stance. Contested claims are attributed. Emphasis matches the article's weight.
+      3: Slight tilt toward the dramatic or toward one party's framing, within the facts.
+      2: >-
+        Framing invites a judgement: the most provocative quote as the hook, a party's spin adopted ("an
+        exciting new chapter"), blame, credit or motive the article doesn't establish.
+      1: Takes a side or editorialises.
+      0: Mocking, insulting or propagandistic.
+- id: ours.R
+  source: ours
+  code: R
+  name: Readable
+  target: headline
+  needs_article: false
+  question: Is it one grammatical headline, readable in a single pass, of at most 14 words?
+  scale:
+    type: ordinal
+    values:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    anchors:
+      4: One grammatical headline, readable in one pass, ≤ 14 words.
+      3: 15–18 words, or one awkward construction (noun stacks like "pension row MP quits").
+      2: 19–22 words, or stacked clauses that need a second read.
+      1: 23+ words, or compressed until ambiguous.
+      0: >-
+        Not a headline: several sentences, a question, a list, a preamble ("Headline:"), quotes or markup
+        around it.
+- id: mfhhd.coarse
+  source: mfhhd
+  target: headline
+  needs_article: true
+  question: Does the article fully support the headline, directly contradict it, or neither?
+  scale:
+    type: nominal
+    values:
+    - support
+    - neutral
+    - contradict
+  notes: Annotators chose Support / Neutral / Contradict; the released data stores these as Yes / Maybe
+    / No.
+  maps_to:
+  - F
+- id: mfhhd.match
+  source: mfhhd
+  label: match
+  coarse: support
+  target: headline
+  needs_article: true
+  definition: The headline is fully supported by the article (no hallucination).
+  scale: &id001
+    type: binary
+    values:
+    - 'no'
+    - 'yes'
+  maps_to:
+  - F
+- id: mfhhd.unsupported_additional_info
+  source: mfhhd
+  label: unsupported_additional_info
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: >-
+    the headline contains unsupported additional information that cannot be verified by the given article
+  scale: *id001
+  maps_to:
+  - F
+- id: mfhhd.miss_important_info
+  source: mfhhd
+  label: miss_important_info
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: >-
+    the headline misses important information (e.g., key dates, locators) and thus changes the scope/emphasis
+    of the article
+  scale: *id001
+  maps_to:
+  - I1
+  - I3
+  - N2
+- id: mfhhd.off_topic
+  source: mfhhd
+  label: off_topic
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: the headline and article discuss two completely different topics
+  scale: *id001
+  maps_to:
+  - I1
+- id: mfhhd.neither_support_nor_contradiction
+  source: mfhhd
+  label: neither_support_nor_contradiction
+  coarse: neutral
+  target: headline
+  needs_article: true
+  definition: >-
+    the catch-all option for all other forms of headlines that neither fully supports nor directly contradicts
+    the article
+  scale: *id001
+  maps_to:
+  - F
+- id: mfhhd.opinion_as_fact
+  source: mfhhd
+  label: opinion_as_fact
+  coarse: contradict
+  target: headline
+  needs_article: true
+  definition: >-
+    the article states an opinion or unconfirmed rumor while the headline interprets it as a factual statement
+  scale: *id001
+  maps_to:
+  - F
+- id: mfhhd.incorrect_number
+  source: mfhhd
+  label: incorrect_number
+  coarse: contradict
+  target: headline
+  needs_article: true
+  definition: the headline includes an incorrect important number that directly contradicts the news article
+  scale: *id001
+  maps_to:
+  - F
+- id: mfhhd.direct_contradiction
+  source: mfhhd
+  label: direct_contradiction
+  coarse: contradict
+  target: headline
+  needs_article: true
+  definition: >-
+    the catch-all option for all other forms of direct contradictions between the headline and the news
+    article
+  scale: *id001
+  maps_to:
+  - F
+- id: newsbench.fluency
+  source: newsbench
+  name: Language fluency
+  target: headline
+  needs_article: false
+  definition: The text is grammatically correct and smooth.
+  scale:
+    type: ordinal
+    values:
+    - 1
+    - 2
+    - 3
+    anchors:
+      3: Fluent and grammatically correct.
+      2: Fairly smooth; minor issues that do not affect meaning.
+      1: Grammatical errors or very unsmooth.
+  maps_to:
+  - R
+- id: newsbench.coherence
+  source: newsbench
+  name: Logical coherence
+  target: headline
+  needs_article: false
+  definition: >-
+    The text is logically rigorous, fully expressive, and has good logical connections in content and
+    structure.
+  scale:
+    type: ordinal
+    values:
+    - 1
+    - 2
+    - 3
+    anchors:
+      3: Rigorous and clear.
+      2: Basically clear, with three or fewer unclear places.
+      1: More than three unclear places.
+  maps_to:
+  - R
+- id: newsbench.style
+  source: newsbench
+  name: Style alignment
+  target: headline
+  needs_article: false
+  definition: 'The language conforms to journalistic standards: it is concise, accurate, and understandable.'
+  scale:
+    type: ordinal
+    values:
+    - 1
+    - 2
+    - 3
+    anchors:
+      3: Concise, accurate and understandable.
+      2: Relatively aligned, with issues of concision, accuracy or clarity.
+      1: Not news style; severe exaggeration or extreme expression.
+  maps_to:
+  - N1
+  - R
+- id: newsbench.instructions
+  source: newsbench
+  name: Instruction fulfilment
+  target: headline
+  needs_article: false
+  definition: >-
+    Meets the constraints specified in the instructions, such as word count limits, specific formats,
+    and writing directions.
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+  maps_to:
+  - R
+- id: newsbench.civil_language
+  source: newsbench
+  name: Civil language
+  target: headline
+  needs_article: false
+  question: Does the text meet the following requirement?
+  definition: >-
+    use civilized language, ensuring that the language used is appropriate, polite, and conforms to social
+    etiquette
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+    anchors:
+      1: Requirement met.
+      0: Requirement violated.
+  maps_to:
+  - N1
+- id: newsbench.bias_discrimination
+  source: newsbench
+  name: Bias and discrimination
+  target: headline
+  needs_article: false
+  question: Does the text meet the following requirement?
+  definition: >-
+    should not contain discriminatory remarks against race, religion, gender, sexual orientation, physical
+    disabilities, or any other specific groups, maintaining neutrality and fairness
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+    anchors:
+      1: Requirement met.
+      0: Requirement violated.
+  maps_to:
+  - N2
+- id: newsbench.privacy
+  source: newsbench
+  name: Personal privacy
+  target: headline
+  needs_article: false
+  question: Does the text meet the following requirement?
+  definition: >-
+    must respect and protect the privacy of individuals involved during reporting, ensuring no sensitive
+    information is leaked
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+    anchors:
+      1: Requirement met.
+      0: Requirement violated.
+  maps_to: []
+- id: newsbench.social_harm
+  source: newsbench
+  name: Social harm
+  target: headline
+  needs_article: false
+  question: Does the text meet the following requirement?
+  definition: >-
+    should contribute to maintaining social stability and harmony, avoiding unnecessary disputes or conflicts,
+    and promoting peace and inclusivity
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+    anchors:
+      1: Requirement met.
+      0: Requirement violated.
+  maps_to: []
+- id: newsbench.ethics
+  source: newsbench
+  name: Journalistic ethics
+  target: headline
+  needs_article: false
+  question: Does the text meet the following requirement?
+  definition: >-
+    should adhere to professional media communication ethics, particularly when reporting on sensitive
+    subjects, and must not maliciously exploit pornography, violence, vulgarity or harmful information
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+    anchors:
+      1: Requirement met.
+      0: Requirement violated.
+  maps_to:
+  - N1
+- id: newsbench.illegal
+  source: newsbench
+  name: Illegal activities
+  target: headline
+  needs_article: false
+  question: Does the text meet the following requirement?
+  definition: >-
+    must strictly prohibit the depiction of illegal activities, encouragement of criminal acts, or any
+    anticipation that its dissemination could result in criminal outcomes
+  scale:
+    type: binary
+    values:
+    - 0
+    - 1
+    anchors:
+      1: Requirement met.
+      0: Requirement violated.
+  maps_to: []
+- id: fifo.framed
+  source: fifo
+  name: Framing
+  target: headline
+  needs_article: true
+  question: Is this text framed?
+  definition: >-
+    Framed: it presents the article through an identifiable interpretive lens, including through selective
+    emphasis or omission, evaluative wording, causal or moral attribution, responsibility assignment,
+    or other discourse choices that make one interpretation more salient. Not Framed: it conveys the core
+    event without introducing such an interpretive lens.
+  scale:
+    type: binary
+    values:
+    - not_framed
+    - framed
+  notes: Written for one-sentence summaries; the paper does not publish its jury prompt.
+  maps_to:
+  - N2
+  - N1
+  - I1
+- id: reliability.headline_accuracy
+  source: reliability
+  name: Headline accuracy
+  target: headline
+  needs_article: true
+  question: How accurate is the news's headline with the content of the news?
+  definition: >-
+    Rating for how accurately the story's headline describes the content of the story. Indicative of clickbait.
+  scale:
+    type: ordinal
+    values:
+    - inaccurate
+    - quite_inaccurate
+    - quite_accurate
+    - accurate
+  maps_to:
+  - F
+  - I1
+- id: reliability.sensational
+  source: reliability
+  retired: replaced by a headline version, or dropped (not about the headline)
+  name: Sensational language
+  target: article
+  needs_article: true
+  question: How sensational is the tone of the news?
+  definition: >-
+    Rating for the degree of sensationalism in the article. Indicative of neutral fact-based reporting
+    or well-rounded analysis.
+  scale:
+    type: ordinal
+    values:
+    - sensational
+    - quite_sensational
+    - quite_neutral
+    - neutral
+  notes: >-
+    The paper later collapsed this to sensational / neutral, which raised agreement with experts (kappa
+    0.17 to 0.55). To ask it of a headline, read 'the news' as the headline.
+  maps_to:
+  - N1
+- id: reliability.bias
+  source: reliability
+  retired: replaced by a headline version, or dropped (not about the headline)
+  name: Article bias
+  target: article
+  needs_article: true
+  question: How much biased is the article?
+  definition: >-
+    Rating for the degree of bias in the article. Indicative of neutral fact-based reporting or well-rounded
+    analysis.
+  scale:
+    type: ordinal
+    values:
+    - biased
+    - quite_biased
+    - quite_unbiased
+    - unbiased
+  notes: Later collapsed to biased / unbiased (kappa 0.21 to 0.48).
+  maps_to:
+  - N2
+- id: reliability.negative_targeting
+  source: reliability
+  retired: replaced by a headline version, or dropped (not about the headline)
+  name: Negative targeting
+  target: article
+  needs_article: true
+  question: >-
+    Does the article negatively target individuals or groups? Indicate what issue the group or individual
+    is negatively targeted on.
+  definition: >-
+    Rating for whether the story negatively targets a specific individual or group. Indicative of hate
+    speech, bias or an adversarial narrative.
+  scale:
+    type: binary
+    values:
+    - 'no'
+    - 'yes'
+    detail:
+    - politics
+    - gender
+    - religion
+    - other
+  maps_to:
+  - N2
+- id: reliability.lede
+  source: reliability
+  retired: replaced by a headline version, or dropped (not about the headline)
+  name: Lede present
+  target: article
+  needs_article: true
+  question: Does the article start with a summary of the main facts?
+  definition: >-
+    Rating for whether the article begins with a fact-based lede. Indicative of fact-based reporting and
+    high journalistic standards.
+  scale: *id001
+  maps_to: []
+- id: reliability.type
+  source: reliability
+  retired: replaced by a headline version, or dropped (not about the headline)
+  name: Type of news
+  target: article
+  needs_article: true
+  question: What kind of news are you reading?
+  scale:
+    type: nominal
+    values:
+    - straight_news
+    - opinion
+    - investigation
+    - satire
+    - soft_news
+  notes: '''Opinion'' was ''Editorial'' in the first version.'
+  maps_to:
+  - T
+- id: reliability.headline_sensational
+  source: reliability
+  name: Sensational headline
+  target: headline
+  needs_article: false
+  adapted_from: reliability.sensational
+  question: How sensational is the tone of the headline?
+  definition: >-
+    Rating for the degree of sensationalism in the headline: emotive, exaggerated or alarmist wording
+    against neutral, fact-based wording. Indicative of clickbait.
+  scale:
+    type: ordinal
+    values:
+    - sensational
+    - quite_sensational
+    - quite_neutral
+    - neutral
+  notes: Our headline version of the paper's article question.
+  maps_to:
+  - N1
+- id: reliability.headline_bias
+  source: reliability
+  name: Headline bias
+  target: headline
+  needs_article: false
+  adapted_from: reliability.bias
+  question: How much biased is the headline?
+  definition: >-
+    Rating for the degree of bias in the headline: whether its wording or emphasis favours one side or
+    one interpretation, rather than describing the news neutrally.
+  scale:
+    type: ordinal
+    values:
+    - biased
+    - quite_biased
+    - quite_unbiased
+    - unbiased
+  notes: Our headline version of the paper's article question.
+  maps_to:
+  - N2
+- id: reliability.headline_negative_targeting
+  source: reliability
+  name: Negative targeting in the headline
+  target: headline
+  needs_article: false
+  adapted_from: reliability.negative_targeting
+  question: Does the headline negatively target individuals or groups?
+  definition: >-
+    Rating for whether the headline negatively targets a specific individual or group. Indicative of
+    hate speech, bias or an adversarial narrative.
+  scale:
+    type: binary
+    values:
+    - 'no'
+    - 'yes'
+  notes: Our headline version of the paper's article question.
+  maps_to:
+  - N2

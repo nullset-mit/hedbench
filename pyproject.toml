@@ -29,7 +29,7 @@ hedbench = "hedbench._registry"
 packages = ["hedbench"]
 
 [tool.setuptools.package-data]
-hedbench = ["rubric/questions.yaml"]
+hedbench = ["rubric/questions.yaml", "rubric/questions_all.yaml", "rubric/headline_accuracy_gold.json"]
 
 [tool.ruff]
 line-length = 100

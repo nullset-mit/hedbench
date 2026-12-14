@@ -340,3 +340,26 @@ def test_write_headlines_grader_can_state_probabilities(tmp_path):
     assert score.value["contradicted"] == 1  # type: ignore[index]
     assert score.metadata["labels"] == ["direct_contradiction"]  # type: ignore[index]
     assert score.metadata["coarse_probabilities"]["contradict"] == pytest.approx(0.7)  # type: ignore[index]
+
+
+def test_headline_accuracy_kappa_and_unanswered_pairs():
+    from inspect_ai.scorer import SampleScore, Score
+
+    from hedbench.headline_accuracy import quadratic_kappa
+
+    def scores(pairs):
+        return [SampleScore(score=Score(value=0, metadata={"gold": g, "level": j})) for g, j in pairs]
+
+    kappa = quadratic_kappa()
+    assert kappa(scores([(0, 0), (1, 1), (2, 2), (3, 3)])) == pytest.approx(1.0)
+    # An unanswered pair counts as the level farthest from gold, so it lowers kappa.
+    assert kappa(scores([(0, 0), (1, 1), (2, 2), (3, None)])) < 0.5
+
+
+def test_headline_accuracy_gold_covers_the_english_test_split():
+    if download.get_file_errors():
+        pytest.skip("MFHHD not downloaded")
+    from hedbench.headline_accuracy import gold_dataset
+
+    data = gold_dataset(None)
+    assert len(data) == 1000 and {s.target for s in data} == {"0", "1", "2", "3"}

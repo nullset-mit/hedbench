@@ -1,0 +1,5 @@
+{
+ "question": "reliability.headline_accuracy",
+ "levels": ["inaccurate", "quite inaccurate", "quite accurate", "accurate"],
+ "votes": {"97": 1, "316": 1, "962": 2, "1046": 2, "1584": 1, "1700": 1, "1914": 1, "1962": 1, "2159": 1, "2766": 1, "3086": 1, "3396": 1}
+}
