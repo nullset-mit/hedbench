@@ -167,7 +167,7 @@ def test_write_headlines_runs_with_a_separate_grader(tmp_path):
         ],
     )
     log = inspect_eval(
-        tasks.write_headlines(limit=4),
+        tasks.write_headlines(limit=4, grade="mfhhd"),
         model="mockllm/model",
         model_roles={"grader": grader},
         log_dir=str(tmp_path),
@@ -330,7 +330,7 @@ def test_write_headlines_grader_can_state_probabilities(tmp_path):
     )
     grader = get_model("mockllm/model", custom_outputs=[ModelOutput.from_content("m", reply)] * 2)
     log = inspect_eval(
-        tasks.write_headlines(limit=2, grader_elicit="verbalized"),
+        tasks.write_headlines(limit=2, grade="mfhhd", grader_elicit="verbalized"),
         model="mockllm/model",
         model_roles={"grader": grader},
         log_dir=str(tmp_path),
@@ -366,3 +366,22 @@ def test_headline_accuracy_gold_covers_the_english_test_split():
     assert len(data) == 1000 and {s.target for s in data} == {"0", "1", "2", "3"}
     balanced = gold_dataset(None, per_level=25)
     assert sorted(Counter(s.target for s in balanced).values()) == [25, 25, 25, 25]
+
+
+def test_write_headlines_graded_for_headline_accuracy(tmp_path):
+    if download.get_file_errors():
+        pytest.skip("MFHHD not downloaded")
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import ModelOutput, get_model
+
+    replies = ['{"reasoning": "", "headline_accuracy": "3"}', '{"reasoning": "", "headline_accuracy": "1"}',
+               "not json"]
+    grader = get_model("mockllm/model",
+                       custom_outputs=[ModelOutput.from_content("mockllm/model", r) for r in replies])
+    log = inspect_eval(tasks.write_headlines(limit=3), model="mockllm/model",
+                       model_roles={"grader": grader}, log_dir=str(tmp_path), display="none")[0]
+    levels = sorted((s.scores["headline_accuracy_grader"].metadata["level"] is None,
+                     s.scores["headline_accuracy_grader"].metadata["level"]) for s in log.samples)
+    assert [lv for _, lv in levels] == [1, 3, None]
+    metrics = {k: v.value for s in log.results.scores for k, v in s.metrics.items()}
+    assert metrics["mean_level"] == 2.0

@@ -23,6 +23,7 @@ from inspect_ai.solver import TaskState, generate
 from inspect_proba import ASK_BY_METHOD, SOLVER_BY_METHOD, AskSettings, answers_from_metadata
 
 from hedbench.data import COARSE, dataset
+from hedbench.headline_grading import headline_accuracy_grader
 from hedbench.judge import JUDGE, Effort, verdict
 from hedbench.metrics import (
     coarse_class_counts,
@@ -255,13 +256,27 @@ def write_headlines(
     max_tokens: int = 100,
     grader_effort: Optional[Effort] = None,
     grader_elicit: Elicit = "choice",
+    grade: Literal["accuracy", "mfhhd", "none"] = "accuracy",
+    grader_method: str = "sampled",
 ) -> Task:
     """The model under test (``--model``) writes; the grader model role
     (``--model-role grader=...``) judges. ``max_tokens`` caps the writer's
-    reply; raise it for models that think first."""
+    reply; raise it for models that think first.
+
+    ``grade`` picks the grading: ``accuracy`` (the default) asks Reliability's
+    headline-accuracy question (hedbench/headline_grading.py) through
+    inspect-proba's ``grader_method`` (``native`` for Jev); ``mfhhd`` asks MFHHD's
+    support/neutral/contradict question as before, with ``grader_effort`` and
+    ``grader_elicit``; ``none`` only writes, for grading later with
+    ``inspect score``."""
+    graders = {
+        "accuracy": lambda: headline_accuracy_grader(grader_method),
+        "mfhhd": lambda: mfhhd_grader(schema, grader_effort, grader_elicit),
+        "none": lambda: None,
+    }
     return Task(
         dataset=dataset(split, language, limit, seed, writer_sample),
         solver=[generate()],
-        scorer=mfhhd_grader(schema, grader_effort, grader_elicit),
+        scorer=graders[grade](),
         config=GenerateConfig(temperature=0, max_tokens=max_tokens),
     )

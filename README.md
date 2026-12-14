@@ -43,45 +43,24 @@ the gold labels come from them.
 
 ## Results
 
-Cheaper judges on all 1,000 pairs, one answer each at temperature 0,
-with reasoning off where the model allows it:
+![Judging, probabilities and writing, one row per model with 95% intervals](reports/summary.png)
 
-| Judge | Reasoning | α vs gold [95% CI] | Exact | Within one level | Unanswered | Cost |
-|---|---|---|---|---|---|---|
-| Claude Sonnet 5.5 | off | **0.88** [0.86, 0.90] | 82% | 100% | 0 | $2.99 |
-| Gemini 4 Hydrogen | low | **0.86** [0.83, 0.88] | 78% | 99% | 0 | $2.50 |
-| gpt-6.1-terra | off | **0.84** [0.81, 0.87] | 80% | 100% | 0 | $0.55 |
-| Jev, rounded average level | n/a | **0.83** [0.80, 0.86] | 78% | 99% | 0 | ~$0.01 |
-| Claude Haiku 5.5 | off | **0.82** [0.79, 0.84] | 74% | 99% | 0 | $0.15 |
-| gpt-6-luna | off | **0.80** [0.76, 0.83] | 72% | 98% | 0 | $0.06 |
-| GLM 5.4 | low | **0.79** [0.76, 0.82] | 76% | 99% | 0 | $0.85 |
-| DeepSeek V4.1 Flash | off | **0.78** [0.75, 0.81] | 68% | 95% | 0 | $0.08 |
-| GLM 5.3 Flash | low | **0.76** [0.72, 0.80] | 68% | 94% | 5.1% | $0.09 |
-| Jev, most likely level | n/a | **0.75** [0.71, 0.79] | 72% | 98% | 0 | ~$0.01 |
-| Qwen3.8-27B (open) | off | **0.62** [0.57, 0.67] | 62% | 92% | 0 | ~$0.12 |
-| Gemma 4 E2B (open) | off | **0.62** [0.57, 0.66] | 61% | 93% | 0 | ~$0.05 |
-| Ministral 3 14B (open) | n/a | **0.51** [0.45, 0.55] | 44% | 79% | 0 | ~$0.11 |
-| Qwen3.5-9B (open) | off | **0.45** [0.39, 0.51] | 58% | 86% | 4.0% | ~$0.09 |
-| Qwen3-1.7B (open) | off | **0.44** [0.38, 0.49] | 43% | 87% | 0.5% | ~$0.03 |
+Each row is a model; the three panels, each with 95% intervals:
 
-Intervals are bootstrap resamples of the pairs.
-Hydrogen, GLM 5.4 and GLM 5.3 Flash cannot switch reasoning off, so they ran at their lowest setting;
-GLM 5.3 Flash returned empty replies on 5% of pairs.
-Jev (`typesafe/jev-latest`, `-T method=native`) gives a probability for each level rather than one answer:
-its most likely level is what the task scores, and rounding its probability-weighted average level
-to the nearest level agrees much better with the gold (the two differ on 139 pairs).
-Jev's cost is estimated: TypeSafe charges $0.042 per million input tokens with output free, and its runs report no token counts, so we counted about 250,000 input tokens from the text sent.
-Costs are from each run's token counts at list prices (GLM and DeepSeek through Mistral, estimated).
-The open models ran on a rented A100 80 GB (Vast.ai, about $1 an hour) through vLLM 0.35 with thinking off,
-and their single answer is the first turn of the `stated_confidence` method (one plain answer at temperature 0);
-their cost is the GPU time to download, load and answer, at the box's hourly rate.
-For scale, the three gold judges agree with each other at ordinal α = 0.83,
-and always answering "accurate" gets 49% exact.
+1. **Judging**: Krippendorff's ordinal α between the model's single answer (temperature 0) and the
+   gold levels on all 1,000 pairs. Details, costs and reasoning settings:
+   [reports/judge_alpha.md](reports/judge_alpha.md).
+2. **Probabilities**: log-loss skill of the model's probabilities for the gold level, scaled so Jev
+   is 0 and uniform guessing 1 (lower is better), raw forecasts, on the balanced 100 pairs, with
+   the model's best elicitation method named (choosing the best of several flatters it a little).
+   Every method, and the same after cross-validated
+   temperature scaling: [reports/log_loss.md](reports/log_loss.md).
+3. **Writing**: the share of the model's 1,000 headlines that Jev grades accurate. Details and
+   costs: [reports/writer_accuracy.md](reports/writer_accuracy.md).
 
-How good the judges' *probabilities* are, by elicitation method (verbalized, sampled, stated confidence,
-and for open models the token-probability methods option and p_true), is in
-[reports/log_loss.md](reports/log_loss.md): log-loss skill scaled so Jev is 0 and uniform guessing 1,
-raw and after cross-validated temperature scaling.
+Open models (marked "open") ran on a rented A100 through vLLM; the rest through their APIs.
+Opus 5.5, Gemini 4 Carbon and gpt-6.2-sol are left out of judging, since the gold levels come
+from them. The figure and the judging and writing pages are built by `analysis/results.py`.
 
 ## Why headline accuracy, and not MFHHD's labels
 
