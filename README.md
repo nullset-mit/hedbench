@@ -29,15 +29,46 @@ The scores:
 - `exact`: the share of pairs where the judge gives the gold level;
 - `within_one`: the share where it is at most one level away;
 - `abs_error`: the mean number of levels it is off;
-- `quadratic_kappa`: agreement with the gold levels beyond chance,
-  with near misses counted as partly right.
+- `ordinal_alpha`: Krippendorff's ordinal α between the judge and the gold levels,
+  agreement beyond chance with near misses counted as partly right;
+- `unanswered`: the share of pairs with no readable answer.
 
-An unreadable reply counts as wrong, and as three levels off.
+An unreadable reply counts as wrong, and as three levels off; α leaves it out.
+`-T per_level=25` runs a balanced subset of 25 pairs per gold level.
 By default the judge gives one answer at temperature 0;
 `-T method=...` asks through any [inspect-proba](https://pypi.org/project/inspect-proba/) method instead
 (for example `verbalized`, to get a probability for each level).
 Don't score Opus 5.5, Gemini 4 Carbon or gpt-6.2-sol this way:
 the gold labels come from them.
+
+## Results
+
+Cheaper judges on all 1,000 pairs, one answer each at temperature 0,
+with reasoning off where the model allows it:
+
+| Judge | Reasoning | α vs gold [95% CI] | Exact | Within one level | Unanswered | Cost |
+|---|---|---|---|---|---|---|
+| Claude Sonnet 5.5 | off | **0.88** [0.86, 0.90] | 82% | 100% | 0 | $2.99 |
+| Gemini 4 Hydrogen | low | **0.86** [0.83, 0.88] | 78% | 99% | 0 | $2.50 |
+| gpt-6.1-terra | off | **0.84** [0.81, 0.87] | 80% | 100% | 0 | $0.55 |
+| Jev, rounded average level | n/a | **0.83** [0.80, 0.86] | 78% | 99% | 0 | ~$0.01 |
+| Claude Haiku 5.5 | off | **0.82** [0.79, 0.84] | 74% | 99% | 0 | $0.15 |
+| gpt-6-luna | off | **0.80** [0.76, 0.83] | 72% | 98% | 0 | $0.06 |
+| GLM 5.4 | low | **0.79** [0.76, 0.82] | 76% | 99% | 0 | $0.85 |
+| DeepSeek V4.1 Flash | off | **0.78** [0.75, 0.81] | 68% | 95% | 0 | $0.08 |
+| GLM 5.3 Flash | low | **0.76** [0.72, 0.80] | 68% | 94% | 5.1% | $0.09 |
+| Jev, most likely level | n/a | **0.75** [0.71, 0.79] | 72% | 98% | 0 | ~$0.01 |
+
+Intervals are bootstrap resamples of the pairs.
+Hydrogen, GLM 5.4 and GLM 5.3 Flash cannot switch reasoning off, so they ran at their lowest setting;
+GLM 5.3 Flash returned empty replies on 5% of pairs.
+Jev (`typesafe/jev-latest`, `-T method=native`) gives a probability for each level rather than one answer:
+its most likely level is what the task scores, and rounding its probability-weighted average level
+to the nearest level agrees much better with the gold (the two differ on 139 pairs).
+Jev's cost is estimated: TypeSafe charges $0.042 per million input tokens with output free, and its runs report no token counts, so we counted about 250,000 input tokens from the text sent.
+Costs are from each run's token counts at list prices (GLM and DeepSeek through Mistral, estimated).
+For scale, the three gold judges agree with each other at ordinal α = 0.83,
+and always answering "accurate" gets 49% exact.
 
 ## Why headline accuracy, and not MFHHD's labels
 

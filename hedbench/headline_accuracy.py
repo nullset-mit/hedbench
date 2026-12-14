@@ -12,6 +12,7 @@ circular.
 """
 
 import json
+import random
 from pathlib import Path
 
 from inspect_ai import Task, task
@@ -37,13 +38,35 @@ GOLD_PATH = Path(__file__).with_name("rubric") / "headline_accuracy_gold.json"
 GROUP, QUESTION = "reliability", "headline_accuracy"
 
 
-def gold_dataset(limit: int | None) -> MemoryDataset:
-    """The pairs with a gold level, in id order, optionally the first ``limit``."""
+def gold_dataset(
+    limit: int | None,
+    per_level: int | None = None,
+    seed: int = 0,
+    exclude_per_level: int | None = None,
+) -> MemoryDataset:
+    """The pairs with a gold level, in id order: all of them, the first ``limit``,
+    or ``per_level`` pairs drawn (seeded) from each gold level. ``exclude_per_level``
+    leaves out the pairs that ``per_level`` with that number (and seed) would draw."""
     gold = json.loads(GOLD_PATH.read_text())
     rows = {
         str(r["exampleID"]): r for r in json.loads((DATA / f"all_{gold['split']}.json").read_text())
     }
-    pairs = sorted(gold["levels_by_pair"], key=int)[:limit]
+    levels = gold["levels_by_pair"]
+    pairs = sorted(levels, key=int)
+    if exclude_per_level is not None:
+        drawn = {s.id for s in gold_dataset(None, exclude_per_level, seed)}
+        pairs = [p for p in pairs if p not in drawn]
+    if per_level is not None:
+        rng = random.Random(seed)
+        pairs = sorted(
+            (
+                p
+                for level in sorted(set(levels.values()))
+                for p in rng.sample([q for q in pairs if levels[q] == level], per_level)
+            ),
+            key=int,
+        )
+    pairs = pairs[:limit]
     return MemoryDataset(
         [
             Sample(
@@ -59,33 +82,36 @@ def gold_dataset(limit: int | None) -> MemoryDataset:
 
 
 @metric
-def quadratic_kappa() -> Metric:
-    """Cohen's kappa with quadratic weights between the judge's and gold levels;
-    an unanswered pair counts as the level farthest from gold."""
+def ordinal_alpha() -> Metric:
+    """Krippendorff's ordinal alpha between the judge's and the gold levels,
+    the measure HedBench's report uses for agreement among judges. Unanswered
+    pairs are left out of it (the ``unanswered`` metric counts them)."""
 
     def compute(scores: list[SampleScore]) -> float:
-        levels = 4
-        pairs = []
-        for s in scores:
-            meta = s.score.metadata or {}
-            gold, judged = meta["gold"], meta["level"]
-            pairs.append((gold, judged if judged is not None else (0 if gold >= 2 else 3)))
-        n = len(pairs)
-        observed = [[0.0] * levels for _ in range(levels)]
-        for g, j in pairs:
-            observed[g][j] += 1 / n
-        gold_share = [sum(row) for row in observed]
-        judged_share = [sum(observed[g][j] for g in range(levels)) for j in range(levels)]
-        weight = lambda g, j: (g - j) ** 2 / (levels - 1) ** 2  # noqa: E731
-        disagreement = sum(
-            weight(g, j) * observed[g][j] for g in range(levels) for j in range(levels)
+        import krippendorff
+        import numpy as np
+
+        meta = [s.score.metadata or {} for s in scores]
+        data = np.array(
+            [
+                [m["gold"] for m in meta],
+                [np.nan if m["level"] is None else m["level"] for m in meta],
+            ],
+            dtype=float,
         )
-        expected = sum(
-            weight(g, j) * gold_share[g] * judged_share[j]
-            for g in range(levels)
-            for j in range(levels)
-        )
-        return 1 - disagreement / expected if expected else float("nan")
+        if len(np.unique(data[~np.isnan(data)])) < 2:
+            return float("nan")
+        return float(krippendorff.alpha(reliability_data=data, level_of_measurement="ordinal"))
+
+    return compute
+
+
+@metric
+def unanswered() -> Metric:
+    """The share of pairs the judge gave no readable level for."""
+
+    def compute(scores: list[SampleScore]) -> float:
+        return sum((s.score.metadata or {})["level"] is None for s in scores) / len(scores)
 
     return compute
 
@@ -97,12 +123,14 @@ def quadratic_kappa() -> Metric:
             "within_one": [accuracy(), stderr()],
             "abs_error": [mean()],
         },
-        quadratic_kappa(),
+        ordinal_alpha(),
+        unanswered(),
     ]
 )
 def headline_accuracy_agreement():
     """Does the judge's level match the gold level, or come within one? An
-    unanswered pair is wrong on both and counts as an error of 3 levels."""
+    unanswered pair is wrong on both, counts as an error of 3 levels, and is
+    left out of the alpha."""
 
     async def score(state: TaskState, target: Target) -> Score:
         gold = int(target.text)
@@ -121,6 +149,9 @@ def headline_accuracy_agreement():
 @task
 def headline_accuracy(
     limit: int | None = None,
+    per_level: int | None = None,
+    seed: int = 0,
+    exclude_per_level: int | None = None,
     method: str = "sampled",
     runs: int = 1,
     temperature: float = 0.0,
@@ -128,12 +159,14 @@ def headline_accuracy(
 ) -> Task:
     """The model under test rates each headline's accuracy against its article,
     scored against the gold levels. By default one plain answer at temperature 0;
-    any inspect-proba method can be named instead."""
+    any inspect-proba method can be named instead. ``per_level`` draws that many
+    pairs from each gold level (seeded by ``seed``), for a balanced subset;
+    ``exclude_per_level`` runs the rest instead."""
     settings = AskSettings(
         runs=runs, sampling_temperature=temperature, smoothing=0.0, max_tokens=max_tokens
     )
     return Task(
-        dataset=gold_dataset(limit),
+        dataset=gold_dataset(limit, per_level, seed, exclude_per_level),
         solver=ask_rubric(chosen_groups(GROUP), method, settings),
         scorer=headline_accuracy_agreement(),
     )

@@ -2,6 +2,7 @@
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any, get_args
 
@@ -342,18 +343,18 @@ def test_write_headlines_grader_can_state_probabilities(tmp_path):
     assert score.metadata["coarse_probabilities"]["contradict"] == pytest.approx(0.7)  # type: ignore[index]
 
 
-def test_headline_accuracy_kappa_and_unanswered_pairs():
+def test_headline_accuracy_alpha_and_unanswered_pairs():
     from inspect_ai.scorer import SampleScore, Score
 
-    from hedbench.headline_accuracy import quadratic_kappa
+    from hedbench.headline_accuracy import ordinal_alpha, unanswered
 
     def scores(pairs):
         return [SampleScore(score=Score(value=0, metadata={"gold": g, "level": j})) for g, j in pairs]
 
-    kappa = quadratic_kappa()
-    assert kappa(scores([(0, 0), (1, 1), (2, 2), (3, 3)])) == pytest.approx(1.0)
-    # An unanswered pair counts as the level farthest from gold, so it lowers kappa.
-    assert kappa(scores([(0, 0), (1, 1), (2, 2), (3, None)])) < 0.5
+    assert ordinal_alpha()(scores([(0, 0), (1, 1), (2, 2), (3, 3)])) == pytest.approx(1.0)
+    # A judge that rates everything one level too high agrees less.
+    assert ordinal_alpha()(scores([(0, 1), (1, 2), (2, 3), (3, 3)])) < 1.0
+    assert unanswered()(scores([(0, 0), (1, None)])) == 0.5
 
 
 def test_headline_accuracy_gold_covers_the_english_test_split():
@@ -363,3 +364,5 @@ def test_headline_accuracy_gold_covers_the_english_test_split():
 
     data = gold_dataset(None)
     assert len(data) == 1000 and {s.target for s in data} == {"0", "1", "2", "3"}
+    balanced = gold_dataset(None, per_level=25)
+    assert sorted(Counter(s.target for s in balanced).values()) == [25, 25, 25, 25]

@@ -14,6 +14,7 @@ dependencies = [
     "gdown>=5",            # fetches MFHHD from Google Drive (data/download.py)
     "inspect-proba[typesafe]>=0.1.0", # the probability methods and Jev's provider
     "openai",              # OpenAI and any OpenAI-compatible server
+    "krippendorff",        # agreement with the gold levels (headline_accuracy)
 ]
 
 [project.optional-dependencies]
