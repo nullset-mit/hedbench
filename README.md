@@ -58,6 +58,11 @@ with reasoning off where the model allows it:
 | DeepSeek V4.1 Flash | off | **0.78** [0.75, 0.81] | 68% | 95% | 0 | $0.08 |
 | GLM 5.3 Flash | low | **0.76** [0.72, 0.80] | 68% | 94% | 5.1% | $0.09 |
 | Jev, most likely level | n/a | **0.75** [0.71, 0.79] | 72% | 98% | 0 | ~$0.01 |
+| Qwen3.8-27B (open) | off | **0.62** [0.57, 0.67] | 62% | 92% | 0 | ~$0.12 |
+| Gemma 4 E2B (open) | off | **0.62** [0.57, 0.66] | 61% | 93% | 0 | ~$0.05 |
+| Ministral 3 14B (open) | n/a | **0.51** [0.45, 0.55] | 44% | 79% | 0 | ~$0.11 |
+| Qwen3.5-9B (open) | off | **0.45** [0.39, 0.51] | 58% | 86% | 4.0% | ~$0.09 |
+| Qwen3-1.7B (open) | off | **0.44** [0.38, 0.49] | 43% | 87% | 0.5% | ~$0.03 |
 
 Intervals are bootstrap resamples of the pairs.
 Hydrogen, GLM 5.4 and GLM 5.3 Flash cannot switch reasoning off, so they ran at their lowest setting;
@@ -67,8 +72,16 @@ its most likely level is what the task scores, and rounding its probability-weig
 to the nearest level agrees much better with the gold (the two differ on 139 pairs).
 Jev's cost is estimated: TypeSafe charges $0.042 per million input tokens with output free, and its runs report no token counts, so we counted about 250,000 input tokens from the text sent.
 Costs are from each run's token counts at list prices (GLM and DeepSeek through Mistral, estimated).
+The open models ran on a rented A100 80 GB (Vast.ai, about $1 an hour) through vLLM 0.35 with thinking off,
+and their single answer is the first turn of the `stated_confidence` method (one plain answer at temperature 0);
+their cost is the GPU time to download, load and answer, at the box's hourly rate.
 For scale, the three gold judges agree with each other at ordinal α = 0.83,
 and always answering "accurate" gets 49% exact.
+
+How good the judges' *probabilities* are, by elicitation method (verbalized, sampled, stated confidence,
+and for open models the token-probability methods option and p_true), is in
+[reports/log_loss.md](reports/log_loss.md): log-loss skill scaled so Jev is 0 and uniform guessing 1,
+raw and after cross-validated temperature scaling.
 
 ## Why headline accuracy, and not MFHHD's labels
 

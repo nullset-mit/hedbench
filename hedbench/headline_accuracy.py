@@ -155,15 +155,17 @@ def headline_accuracy(
     method: str = "sampled",
     runs: int = 1,
     temperature: float = 0.0,
+    smoothing: float = 0.0,
     max_tokens: int = 1500,
 ) -> Task:
     """The model under test rates each headline's accuracy against its article,
     scored against the gold levels. By default one plain answer at temperature 0;
     any inspect-proba method can be named instead. ``per_level`` draws that many
     pairs from each gold level (seeded by ``seed``), for a balanced subset;
-    ``exclude_per_level`` runs the rest instead."""
+    ``exclude_per_level`` runs the rest instead. ``smoothing`` is added to each
+    level's vote count when ``method=sampled`` draws several ``runs``."""
     settings = AskSettings(
-        runs=runs, sampling_temperature=temperature, smoothing=0.0, max_tokens=max_tokens
+        runs=runs, sampling_temperature=temperature, smoothing=smoothing, max_tokens=max_tokens
     )
     return Task(
         dataset=gold_dataset(limit, per_level, seed, exclude_per_level),
