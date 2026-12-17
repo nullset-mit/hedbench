@@ -56,7 +56,9 @@ Each row is a model; the three panels, each with 95% intervals:
    Every method, and the same after cross-validated
    temperature scaling: [reports/log_loss.md](reports/log_loss.md).
 3. **Writing**: the share of the model's 1,000 headlines that Jev grades accurate. Details and
-   costs: [reports/writer_accuracy.md](reports/writer_accuracy.md).
+   costs: [reports/writer_accuracy.md](reports/writer_accuracy.md). The Qwen3.5-2B rows at the
+   bottom are writers only: Qwen3.5-2B + SFT and Qwen3.5-2B + SFT + RL were trained on the
+   headline task ([reports/writer_training.md](reports/writer_training.md)).
 
 How the way probabilities are asked for matters, for API and open models, without and with
 temperature scaling (two-fold cross-validated; lower is better, Jev = 0, uniform = 1):
@@ -98,7 +100,9 @@ The full argument, with figures, is in `reports/switch_to_headline_accuracy.html
   `exclude_balanced`,
   `split`,
   `language`,
-  `method`.
+  `method`,
+  `confidence_bins` (with `method=stated_confidence`: the confidence must be one of that many
+  bin midpoints, e.g. 10 gives 0.05, 0.15, ..., 0.95; also on `hedbench/headline_accuracy`).
 - `hedbench/judge_agreement`:
    MFHHD's own question, scored against its annotators;
    `-T elicit=...` asks it through an inspect-proba method to get probabilities (Jev as `typesafe/jev-latest` with `elicit=native`).

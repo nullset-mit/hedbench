@@ -67,9 +67,12 @@ WRITERS = {"sonnet": "Claude Sonnet 5.5", "hydrogen_low": "Gemini 4 Hydrogen",
            "open_Qwen_Qwen3.8-27B": "Qwen3.8-27B", "open_Qwen_Qwen3.5-9B": "Qwen3.5-9B",
            "open_google_gemma-4-E2B-it": "Gemma 4 E2B",
            "open_mistralai_Ministral-3-14B-Instruct-2512": "Ministral 3 14B",
-           "open_Qwen_Qwen3-1.7B": "Qwen3-1.7B"}
+           "open_Qwen_Qwen3-1.7B": "Qwen3-1.7B", "open_Qwen_Qwen3.5-2B": "Qwen3.5-2B",
+           "open_writer-rl_Qwen3.5-2B-sft": "Qwen3.5-2B + SFT",
+           "open_writer-rl_Qwen3.5-2B-rl_penalty": "Qwen3.5-2B + SFT + RL"}
 OPEN_WRITER_COST = {"Qwen3.8-27B": 0.05, "Qwen3.5-9B": 0.03, "Gemma 4 E2B": 0.04,
-                    "Ministral 3 14B": 0.05, "Qwen3-1.7B": 0.01}
+                    "Ministral 3 14B": 0.05, "Qwen3-1.7B": 0.01,
+                    "Qwen3.5-2B": 0.07, "Qwen3.5-2B + SFT": 0.07, "Qwen3.5-2B + SFT + RL": 0.07}
 
 
 def tokens_cost(log: str, prices: tuple) -> float:
@@ -182,8 +185,10 @@ def writers() -> dict:
             prices = API_JUDGES[name][2]
             cost = f"${tokens_cost(str(next((ROOT / 'logs' / 'writers' / stem).glob('*.eval'))), prices):.2f}"
         rows[name + (" (open)" if open_model else "")] = {
-            "accurate": p, "ci": (centre - half, centre + half), "level": np.mean(levels),
-            "words": np.mean([s.value["words"] for s in scores]), "n": n, "cost": cost}
+            "accurate": p, "ci": (centre - half, centre + half), "level": np.mean([s.metadata["answer"]["score"] for s in scores
+                                                              if s.metadata["answer"] is not None]),
+            "words": np.mean([s.value["words"] for s in scores]),
+            "over_14": np.mean([s.value["words"] > 14 for s in scores]), "n": n, "cost": cost}
     return rows
 
 
@@ -224,23 +229,26 @@ Built by `analysis/results.py`.
 
 
 def writer_markdown(rows: dict) -> str:
-    lines = ["| Writer | Rated accurate [95% CI] | Mean level (0–3) | Words | Cost |",
-             "|---|---|---|---|---|"]
+    lines = ["| Writer | Rated accurate [95% CI] | Mean level (0–3) | Words | Over 14 words | Cost |",
+             "|---|---|---|---|---|---|"]
     for name, r in sorted(rows.items(), key=lambda kv: -kv[1]["accurate"]):
         lines.append(f"| {name} | **{r['accurate']:.1%}** [{r['ci'][0]:.1%}, {r['ci'][1]:.1%}] | "
-                     f"{r['level']:.2f} | {r['words']:.1f} | {r['cost']} |")
+                     f"{r['level']:.2f} | {r['words']:.1f} | {r['over_14']:.0%} | {r['cost']} |")
     return f"""# Writing: headline accuracy as graded by Jev
 
 Each writer reads the excerpt of each of the 1,000 English MFHHD test articles and writes "one
 neutral, informative headline of at most 14 words" (`hedbench/write_headlines`, temperature 0,
 reasoning off where allowed). Jev grades each headline with the headline-accuracy question;
 a headline counts as accurate when Jev's probability-weighted average level rounds to "accurate".
+The mean level averages that probability-weighted level without rounding.
 Intervals are Wilson 95% intervals.
 
 {chr(10).join(lines)}
 
-- Accuracy measures faithfulness, not usefulness: a vague headline can be fully accurate. All
-  writers stay well under the 14-word limit.
+- Accuracy measures faithfulness, not usefulness: a vague headline can be fully accurate. The
+  limit of 14 words is in the prompt but not scored; "Over 14 words" shows who ignores it.
+- The two trained Qwen3.5-2B rows were post-trained on the headline task (SFT, then RL): how, and what else
+  was tried, in [writer_training.md](writer_training.md).
 - The writing logs keep each excerpt and headline (`logs/writers/`), so the headlines can be
   graded again by another judge without rewriting them:
   `inspect score <log> --scorer hedbench/headline_accuracy_grader --model-role grader=<judge>`.
@@ -256,12 +264,16 @@ def figure(judge_rows: dict, skills: dict, writer_rows: dict, path: Path) -> Non
     names = [n for n, _ in sorted(judge_rows.items(), key=lambda kv: -kv[1]["alpha"])
              if n != "Jev, most likely level"]
     label = {n: ("Jev" if n.startswith("Jev") else n) for n in names}
+    writers_only = [n for n, _ in sorted(writer_rows.items(), key=lambda kv: -kv[1]["accurate"])
+                    if n not in label.values()]
+    names += writers_only
+    label |= {n: n for n in writers_only}
     panels = [
         ("Judging: ordinal α vs gold", lambda n: judge_rows.get(n), "alpha", (0.3, 1.0), False),
         ("Probabilities: log-loss skill\n(Jev = 0, uniform = 1; best method)",
          lambda n: skills.get(label[n]), "skill", (-0.3, 1.6), True),
         ("Writing: share rated accurate by Jev", lambda n: writer_rows.get(label[n]), "accurate",
-         (0.75, 1.0), False),
+         (0.7, 1.0), False),
     ]
     fig, axes = plt.subplots(1, 3, figsize=(15, 0.42 * len(names) + 1.6), sharey=True,
                              layout="constrained")
@@ -270,7 +282,8 @@ def figure(judge_rows: dict, skills: dict, writer_rows: dict, path: Path) -> Non
         for y, name in zip(ys, names):
             r = get(name)
             if r is None:
-                why = "not a writer" if key == "accurate" else "no forecasts run"
+                why = ("not a writer" if key == "accurate" else
+                       "not run as a judge" if key == "alpha" else "no forecasts run")
                 ax.text(np.mean(xlim), y, why, ha="center", va="center", color=MUTED, fontsize=8)
                 continue
             lo, hi = r["ci"]

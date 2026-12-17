@@ -159,6 +159,7 @@ def rubric_questions(
     balanced: bool = False,
     groups: str | list[str] | None = None,
     exclude_balanced: int | None = None,
+    confidence_bins: int | None = None,
 ) -> Task:
     """Every rubric question about each MFHHD pair. By default one plain answer
     per question at temperature 0 (``method=sampled``, ``runs=1``); any
@@ -167,9 +168,10 @@ def rubric_questions(
     classes (the remainder going to the first classes). ``groups`` names, comma
 separated, the question groups to ask (default: all). ``exclude_balanced=N``
 leaves out the pairs that ``balanced`` with ``limit=N`` (and the same seed)
-would pick, so a later run can cover only the pairs an earlier one didn't."""
+would pick, so a later run can cover only the pairs an earlier one didn't.
+``confidence_bins`` as for headline_accuracy."""
     settings = AskSettings(runs=runs, sampling_temperature=temperature, smoothing=0.0,
-                           max_tokens=max_tokens)
+                           max_tokens=max_tokens, confidence_bins=confidence_bins)
     if balanced and limit is not None:
         data = balanced_dataset(split, language, limit, seed)
     else:
