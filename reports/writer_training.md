@@ -5,10 +5,10 @@ training it to write this benchmark's headlines.
 
 ![Post-training Qwen3.5-2B on the headline task](writer_rl.png)
 
-- **SFT (`Qwen3.5-2B + SFT`):** gpt-6.1-terra's headlines for MFHHD's 2,768 English train articles,
+- **SFT (`Qwen3.5-2B + writer SFT`):** gpt-6.1-terra's headlines for MFHHD's 2,768 English train articles,
   written with this benchmark's own prompt and all within 14 words. LoRA, best validation
   checkpoint.
-- **RL (`Qwen3.5-2B + SFT + RL`):** on-policy Dr. GRPO (no KL), 125 steps × 32
+- **RL (`Qwen3.5-2B + writer SFT + RL`):** on-policy Dr. GRPO (no KL), 125 steps × 32
   articles × 8 headlines, rewarded by Jev's accuracy grade.
   - With the length penalty, the reward falls to nothing at 17 words.
   - The benchmark row is the SFT start with the penalty.

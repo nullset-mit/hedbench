@@ -19,11 +19,14 @@ pairs count as wrong in exact and within-one, and are left out of alpha.
 | DeepSeek V4.1 Flash | off | **0.78** [0.75, 0.81] | 68% | 95% | 0.0% | $0.08 |
 | GLM 5.3 Flash | low | **0.76** [0.72, 0.79] | 68% | 94% | 5.1% | $0.09 |
 | Jev, most likely level | n/a | **0.75** [0.71, 0.78] | 72% | 98% | 0.0% | ~$0.01 |
+| Qwen3.5-2B + judge SFT + RL (open) | off | **0.74** [0.71, 0.78] | 67% | 94% | 2.5% | – |
+| Qwen3.5-2B + judge SFT (open) | off | **0.65** [0.61, 0.70] | 60% | 90% | 1.1% | – |
 | Qwen3.8-27B (open) | off | **0.62** [0.57, 0.67] | 62% | 92% | 0.0% | ~$0.12 |
 | Gemma 4 E2B (open) | off | **0.62** [0.57, 0.66] | 61% | 93% | 0.0% | ~$0.05 |
 | Ministral 3 14B (open) | n/a | **0.51** [0.45, 0.56] | 44% | 79% | 0.0% | ~$0.11 |
 | Qwen3.5-9B (open) | off | **0.45** [0.38, 0.51] | 58% | 86% | 4.0% | ~$0.09 |
 | Qwen3-1.7B (open) | off | **0.44** [0.38, 0.49] | 43% | 87% | 0.5% | ~$0.03 |
+| Qwen3.5-2B (open) | off | **0.16** [0.10, 0.22] | 32% | 65% | 0.3% | – |
 
 - Opus 5.5, Gemini 4 Carbon and gpt-6.2-sol are not listed: the gold levels come from them.
 - Reasoning: off where the model allows it; Hydrogen, GLM 5.4 and GLM 5.3 Flash cannot switch it
@@ -31,6 +34,9 @@ pairs count as wrong in exact and within-one, and are left out of alpha.
 - Jev (`typesafe/jev-latest`, `-T method=native`) gives a probability per level rather than one
   answer: its most likely level is what the task scores, and rounding its probability-weighted
   average level to the nearest level agrees better with the gold.
+- The Qwen3.5-2B "judge SFT" rows were trained as judges on MFHHD's training pairs (not the
+  writers of the same name): SFT is a LoRA on the option probabilities with log loss against
+  Jev's level; RL is PRDO (Brier score) from that SFT. Their cost is not tracked.
 - Open models ran on a rented A100 80 GB (Vast.ai, about $1 an hour) through vLLM 0.35 with
   thinking off; their single answer is the first turn of `stated_confidence` (one plain answer at
   temperature 0), and their cost is the GPU time to download, load and answer.

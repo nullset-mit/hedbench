@@ -59,6 +59,12 @@ API_JUDGES = {
 # Vast A100 time to download, load and answer once per pair (from the job logs), at ~$1/hr.
 OPEN_JUDGE_COST = {"Qwen3.8-27B": 0.12, "Ministral 3 14B": 0.11, "Qwen3.5-9B": 0.09,
                    "Gemma 4 E2B": 0.05, "Qwen3-1.7B": 0.03}
+# Qwen3.5-2B trained as a judge (in the judge repo): name: log folder under logs/judges_trained.
+# SFT: LoRA on the option probabilities with log loss against Jev's level on MFHHD's training
+# pairs; RL: PRDO (Brier score) from that SFT.
+TRAINED_JUDGES = {"Qwen3.5-2B": "Qwen_Qwen3.5-2B", "Qwen3.5-2B + judge SFT": "judge-sft_Qwen3.5-2B",
+                  "Qwen3.5-2B + judge SFT + RL": "judge-sft-rl_Qwen3.5-2B"}
+TRAINED_LOGS = ROOT / "logs" / "judges_trained"
 JEV_COST = 0.01  # ~250,000 input tokens at $0.042 per million; its runs report no tokens
 # writer log name: display name; open writers' cost is their Vast time at $0.94/hr.
 WRITERS = {"sonnet": "Claude Sonnet 5.5", "hydrogen_low": "Gemini 4 Hydrogen",
@@ -68,11 +74,11 @@ WRITERS = {"sonnet": "Claude Sonnet 5.5", "hydrogen_low": "Gemini 4 Hydrogen",
            "open_google_gemma-4-E2B-it": "Gemma 4 E2B",
            "open_mistralai_Ministral-3-14B-Instruct-2512": "Ministral 3 14B",
            "open_Qwen_Qwen3-1.7B": "Qwen3-1.7B", "open_Qwen_Qwen3.5-2B": "Qwen3.5-2B",
-           "open_writer-rl_Qwen3.5-2B-sft": "Qwen3.5-2B + SFT",
-           "open_writer-rl_Qwen3.5-2B-rl_penalty": "Qwen3.5-2B + SFT + RL"}
+           "open_writer-rl_Qwen3.5-2B-sft": "Qwen3.5-2B + writer SFT",
+           "open_writer-rl_Qwen3.5-2B-rl_penalty": "Qwen3.5-2B + writer SFT + RL"}
 OPEN_WRITER_COST = {"Qwen3.8-27B": 0.05, "Qwen3.5-9B": 0.03, "Gemma 4 E2B": 0.04,
                     "Ministral 3 14B": 0.05, "Qwen3-1.7B": 0.01,
-                    "Qwen3.5-2B": 0.07, "Qwen3.5-2B + SFT": 0.07, "Qwen3.5-2B + SFT + RL": 0.07}
+                    "Qwen3.5-2B": 0.07, "Qwen3.5-2B + writer SFT": 0.07, "Qwen3.5-2B + writer SFT + RL": 0.07}
 
 
 def tokens_cost(log: str, prices: tuple) -> float:
@@ -133,6 +139,12 @@ def judges(outs: list, rng) -> dict:
         rows[name + " (open)"] = {**agreement(gold, judged, rng),
                                   "reasoning": "n/a" if "Ministral" in name else "off",
                                   "cost": f"~${OPEN_JUDGE_COST[name]:.2f}"}
+    for name, folder in TRAINED_JUDGES.items():
+        log = find_log([TRAINED_LOGS], folder, "stated")
+        gold, judged = judge_levels([log], lambda s: (
+            (s.metadata["rubric_answers"]["reliability"]["answers"].get("headline_accuracy") or {})
+            .get("level")))
+        rows[name + " (open)"] = {**agreement(gold, judged, rng), "reasoning": "off", "cost": "–"}
     return rows
 
 
@@ -152,6 +164,11 @@ def best_skill(outs: list, rng) -> dict:
     for name, folder in OPEN.items():
         for method in METHODS:
             log = find_log(outs, folder, method)
+            if log is not None:
+                found.setdefault(name + " (open)", {})[method] = load(log, keep)
+    for name, folder in TRAINED_JUDGES.items():
+        for method in METHODS:
+            log = find_log([TRAINED_LOGS], folder, method)
             if log is not None:
                 found.setdefault(name + " (open)", {})[method] = load(log, keep)
     best = {"Jev": {"skill": 0.0, "ci": (0.0, 0.0), "method": "native"}}
@@ -216,6 +233,9 @@ pairs count as wrong in exact and within-one, and are left out of alpha.
 - Jev (`typesafe/jev-latest`, `-T method=native`) gives a probability per level rather than one
   answer: its most likely level is what the task scores, and rounding its probability-weighted
   average level to the nearest level agrees better with the gold.
+- The Qwen3.5-2B "judge SFT" rows were trained as judges on MFHHD's training pairs (not the
+  writers of the same name): SFT is a LoRA on the option probabilities with log loss against
+  Jev's level; RL is PRDO (Brier score) from that SFT. Their cost is not tracked.
 - Open models ran on a rented A100 80 GB (Vast.ai, about $1 an hour) through vLLM 0.35 with
   thinking off; their single answer is the first turn of `stated_confidence` (one plain answer at
   temperature 0), and their cost is the GPU time to download, load and answer.
@@ -290,9 +310,10 @@ def figure(judge_rows: dict, skills: dict, writer_rows: dict, path: Path) -> Non
             ax.plot([lo, hi], [y, y], color=CI, lw=3, solid_capstyle="round")
             ax.plot(r[key], y, "o", color=DOT, ms=6, mec="white", mew=1.5)
             text = f"{r[key]:.0%}" if key == "accurate" else f"{r[key]:.2f}"
+            end = hi if not reverse else lo
             if key == "skill" and "method" in r:
-                text += f"  {r['method']}"
-            ax.annotate(text, (hi if not reverse else lo, y), xytext=(6, 0),
+                text += f"\n{r['method']}"
+            ax.annotate(text, (end, y), xytext=(8, 0),
                         textcoords="offset points", va="center", fontsize=8, color=MUTED,
                         ha="left")
         ax.set_xlim(*(xlim[::-1] if reverse else xlim))
@@ -304,7 +325,10 @@ def figure(judge_rows: dict, skills: dict, writer_rows: dict, path: Path) -> Non
         ax.tick_params(colors=MUTED, length=0)
         if reverse:
             ax.set_xlabel("axis reversed: right is better", fontsize=8, color=MUTED)
-    axes[0].set_yticks(ys, [label[n] for n in names])
+    # Post-trained models on two lines: the base model, then what was added to it.
+    two_lines = {n: label[n].replace(" (open)", "").replace(" + ", " (open)\n+ ", 1) if " + " in label[n]
+                 else label[n] for n in names}
+    axes[0].set_yticks(ys, [two_lines[n] for n in names])
     fig.suptitle("HedBench: judging, probabilities and writing, with 95% intervals", x=0.01,
                  ha="left", fontsize=12, color=INK)
     fig.savefig(path, dpi=150)

@@ -57,7 +57,7 @@ Each row is a model; the three panels, each with 95% intervals:
    temperature scaling: [reports/log_loss.md](reports/log_loss.md).
 3. **Writing**: the share of the model's 1,000 headlines that Jev grades accurate. Details and
    costs: [reports/writer_accuracy.md](reports/writer_accuracy.md). The Qwen3.5-2B rows at the
-   bottom are writers only: Qwen3.5-2B + SFT and Qwen3.5-2B + SFT + RL were trained on the
+   bottom are writers only: Qwen3.5-2B + writer SFT and Qwen3.5-2B + writer SFT + RL were trained on the
    headline task ([reports/writer_training.md](reports/writer_training.md)).
 
 How the way probabilities are asked for matters, for API and open models, without and with
