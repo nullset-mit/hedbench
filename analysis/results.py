@@ -235,7 +235,8 @@ pairs count as wrong in exact and within-one, and are left out of alpha.
   average level to the nearest level agrees better with the gold.
 - The Qwen3.5-2B "judge SFT" rows were trained as judges on MFHHD's training pairs (not the
   writers of the same name): SFT is a LoRA on the option probabilities with log loss against
-  Jev's level; RL is PRDO (Brier score) from that SFT. Their cost is not tracked.
+  Jev's level; RL is PRDO (Brier score) from that SFT. Their cost is not tracked. How, and what
+  else was tried: [judge_training.md](judge_training.md).
 - Open models ran on a rented A100 80 GB (Vast.ai, about $1 an hour) through vLLM 0.35 with
   thinking off; their single answer is the first turn of `stated_confidence` (one plain answer at
   temperature 0), and their cost is the GPU time to download, load and answer.

@@ -49,7 +49,8 @@ Each row is a model; the three panels, each with 95% intervals:
 
 1. **Judging**: Krippendorff's ordinal α between the model's single answer (temperature 0) and the
    gold levels on all 1,000 pairs. Details, costs and reasoning settings:
-   [reports/judge_alpha.md](reports/judge_alpha.md).
+   [reports/judge_alpha.md](reports/judge_alpha.md). The Qwen3.5-2B judge SFT and judge SFT + RL
+   rows were trained as judges ([reports/judge_training.md](reports/judge_training.md)).
 2. **Probabilities**: log-loss skill of the model's probabilities for the gold level, scaled so Jev
    is 0 and uniform guessing 1 (lower is better), raw forecasts, on the balanced 100 pairs, with
    the model's best elicitation method named (choosing the best of several flatters it a little).
